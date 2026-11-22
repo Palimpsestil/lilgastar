@@ -796,3 +796,12 @@ button.cz-b:hover{border-color:var(--blue)}
 .exs .en{font-family:var(--font-en)}
 @media (min-width:560px){.exs .cols2{grid-template-columns:1fr 1fr}}
 @media (max-width:380px){.ex-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.ex-sc{grid-template-columns:1fr}.ex-big{font-size:2.3rem}}
+
+/* AI 批改（中譯英看解答後、模擬考交卷後的中譯英與作文） */
+.ai-box{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;margin:14px 0 4px;display:flex;flex-direction:column;gap:8px;background:var(--surface)}
+.ex-self .ai-box{margin:0}
+.ai-h{display:flex;align-items:baseline;justify-content:space-between;gap:4px 10px;flex-wrap:wrap}
+.ai-h span{font-size:.8rem;color:var(--muted)}
+.ai-btns{display:flex;gap:8px;flex-wrap:wrap}
+.ai-btns .btn{flex:1 1 11em;min-width:0;justify-content:center;text-align:center;text-decoration:none}
+.ai-note{font-size:.8rem;color:var(--muted);line-height:1.65;margin:0}

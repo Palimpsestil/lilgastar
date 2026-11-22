@@ -142,7 +142,7 @@ const EXM = (DATA.EX || []).map(([no, name, v, c, b, ps, r, m, t, es]) => {
     m: { topic: m[0], type: m[1], intro: m[2], b: m[3].map(x => ({ k: x[0], h: x[1], t: x[2] })), ins: m[4], fill: m[5], fa: m[6], fp: m[7],
       ms: m[8], mo: m[9], ma: m[10], mkey: m[11], mn: m[12], ss: m[13], sa: m[14], sp: m[15], si: m[16], zh: m[17] },
     t: t.map(x => ({ zh: x[0], ref: x[1], pts: x[2] })),
-    es: { prompt: es[0], fig: es[1], sol: es[2] } };
+    es: { prompt: es[0], fig: es[1], sol: es[2], ft: es[3] || '' } };   // ft：圖片的文字描述（AI 批改要用，AI 看不到 SVG）
   // 第 1–46 題的正解（選項編號），和作答陣列 S.ex[回].a 一一對應
   e.key = [...e.v.map(q => q.a), ...e.c.flatMap(p => p.q.map(q => q.a)), ...e.b.a, ...e.ps.a, ...e.r.flatMap(p => p.q.map(q => q.a))];
   e.mk = e.m.type === 'P' ? 'ABCDEFGHIJ'.slice(0, e.m.mo.length) : e.m.b.map(x => x.k).join('');   // 49 題可以選的代號
@@ -834,7 +834,7 @@ function vMe() {
     ${MX.length ? `<p>混合題：本站自編 ${MX.length} 回，題組形式參考 111–115 學年度學測，文章、題目、解析與中譯皆由本站撰寫。</p>` : ''}
     ${TR.length ? '<p>中譯英：本站自編 50 組、100 句，參考解答由本站撰寫；評分方式依大考中心公布的學測英文非選擇題評分原則整理。</p>' : ''}
     ${EXM.length ? `<p>模擬考：本站自編 ${EXM.length} 回整份試卷，題型、題數與配分依 115 學年度學測英文考科，題目、詳解、中譯與範文皆由本站撰寫；混合題、中譯英、作文的計分依大考中心公布的評分原則。</p>` : ''}
-    <p>作答紀錄只存在你的裝置，不會上傳。</p>
+    <p>作答紀錄只存在你的裝置，不會上傳。只有按下「AI 批改」時，題目和你寫的答案才會送到你選的 ChatGPT 或 Gemini；AI 給的分數是估計，只供參考。</p>
   </section>`;
 }
 
@@ -879,7 +879,8 @@ function renderTr() {
     ${t.s.map((s, k) => `<div class="trq"><p class="trzh"><span class="trn">${k + 1}.</span>${esc(s.zh)}</p>
       <textarea class="trin" id="trin${k + 1}" data-tr="${t.id}-${k + 1}" rows="3" placeholder="在這裡寫英文（也可以寫在紙上）" autocapitalize="sentences" autocorrect="off" spellcheck="false" aria-label="第 ${k + 1} 題的英文翻譯">${esc(S.tr.a[`${t.id}-${k + 1}`] || '')}</textarea></div>`).join('')}`;
   if (!TRS.shown) h += `<div class="btn-row"><button class="btn primary" type="button" data-act="trShow">參考解答</button></div>`;
-  else h += t.s.map((s, k) => trAnsHTML(t, s, k)).join('') + '<p class="tr-tip">對照參考答案自己檢查：每個錯誤扣 0.5 分，相同的錯誤只扣一次；句首大寫和句尾標點也要檢查。和參考答案寫法不同，只要文法正確、意思完整也可以得分。</p>';
+  else h += t.s.map((s, k) => trAnsHTML(t, s, k)).join('') + '<p class="tr-tip">對照參考答案自己檢查：每個錯誤扣 0.5 分，相同的錯誤只扣一次；句首大寫和句尾標點也要檢查。和參考答案寫法不同，只要文法正確、意思完整也可以得分。</p>'
+    + aiBox('tr', true, '中譯英');
   h += `<div class="fnav"><button class="btn small" type="button" data-act="trGo" data-id="${t.id - 1}" ${t.id > 1 ? '' : 'disabled'}>${ICON.left}上一組</button><button class="btn small ghost" type="button" data-act="trList">全部題目</button><button class="btn small ${TRS.shown ? 'primary' : ''}" type="button" data-act="trGo" data-id="${t.id + 1}" ${t.id < TR.length ? '' : 'disabled'}>下一組${ICON.right}</button></div>`;
   $('#qbody').innerHTML = h;
   $('#quiz').scrollTop = 0;
@@ -916,6 +917,70 @@ function trShow() {
   TRS.shown = true; renderTr();
   setTimeout(() => { const a = $('#qbody .tr-ans'); if (a) a.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 40);
 }
+
+/* ================= AI 批改 ================= */
+// 指令來自 ~/Downloads/學測英文AI批改指令 的 01、02（build.py 轉成 DATA.AI.tr、DATA.AI.es 兩個模板）。
+// 「用 ChatGPT 批改」：chatgpt.com/?q= 會開新對話並自動送出（2026-11 實測，網址 1.5 萬字元可以用）；太長就改用複製。
+// 「複製指令，用 Gemini 批改」：Gemini 沒有這種網址，所以先複製，再開 Gemini 讓學生貼上。
+// kind：tr = 中譯英模式目前這組；xt = 模擬考中譯英；xe = 模擬考作文（都是看目前開著的那一組或那一回）。
+const AI = DATA.AI || null;
+const AI_GPT = 'https://chatgpt.com/', AI_GEM = 'https://gemini.google.com/app', AI_MAX = 30000;
+const htmlText = h => new DOMParser().parseFromString(`<body>${h}</body>`, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
+const fillIn = (tpl, map) => Object.keys(map).reduce((t, k) => t.split(`{{${k}}}`).join(map[k]), tpl);   // 不用 replace，答案裡有 $ 也不會出錯
+function aiTr(items) {
+  const qa = items.map(x => `第 ${x.n} 句\n中文：${x.zh}\n參考答案：${x.ref}\n其他寫法：${x.alt || '（無）'}\n學生答案：${x.mine}`).join('\n\n');
+  return fillIn(AI.tr, { '題目與學生答案': qa, '滿分': String(items.length * 4) });
+}
+function aiPrompt(kind) {
+  if (!AI) return '';
+  if (kind === 'tr') {
+    const t = TRS && TR_BY.get(TRS.id); if (!t) return '';
+    const items = t.s.map((s, k) => ({ n: k + 1, zh: s.zh, ref: s.ref, alt: s.alt.join('；'), mine: (S.tr.a[`${t.id}-${k + 1}`] || '').trim() })).filter(x => x.mine);
+    return items.length ? aiTr(items) : '';
+  }
+  const e = EXS && EXM_BY.get(EXS.no), r = e && S.ex[e.no]; if (!r || !r.t1) return '';
+  if (kind === 'xt') {
+    const items = e.t.map((x, k) => ({ n: k + 1, zh: htmlText(x.zh), ref: htmlText(x.ref), alt: '參考答案裡斜線兩邊的寫法都可以；括號裡是可以省略的字或另一種寫法', mine: (r.tr[k] || '').trim() })).filter(x => x.mine);
+    return items.length ? aiTr(items) : '';
+  }
+  if (kind === 'xe') {
+    const es = (r.es || '').trim(); if (!es) return '';
+    return fillIn(AI.es, { '題目': htmlText(e.es.prompt), '圖片內容': e.es.ft || '（見題目）', '字數': `${exWords(es)} 個單詞`, '作文': es });
+  }
+  return '';
+}
+// ready = 有打字的答案（模擬考交卷後不能再改，沒打字就只顯示說明）
+function aiBox(kind, ready, what, none) {
+  if (!AI) return '';
+  return `<div class="ai-box"><div class="ai-h"><b>AI 批改・${what}</b><span>估計分數和修改建議</span></div>
+    ${ready ? `<div class="ai-btns"><a class="btn primary small" href="${AI_GPT}" target="_blank" rel="noopener" data-ai="${kind}">用 ChatGPT 批改</a><button class="btn small" type="button" data-act="aiCopy" data-ai="${kind}">複製指令，用 Gemini 批改</button></div>
+    <p class="ai-note">會把題目和你的答案送到 ChatGPT 或 Gemini。分數是 AI 依大考中心評分原則估計的，只供參考。</p>`
+    : `<p class="ai-note">${none || '要先把答案打在格子裡，才能交給 AI 批改。'}</p>`}</div>`;
+}
+async function aiCopy(kind, lead) {
+  const p = aiPrompt(kind);
+  if (!p) { toast(kind === 'tr' ? '先在上面的格子寫英文，再交給 AI 批改' : '沒有打字的答案，無法交給 AI 批改'); return; }
+  let ok = true;
+  // 有些瀏覽器會一直等權限、不回應，等 1.5 秒沒好就改成讓學生自己複製
+  try { await Promise.race([navigator.clipboard.writeText(p), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 1500))]); } catch (err) { ok = false; }
+  openSheet(`<h2 id="sheetTitle">${ok ? '已複製批改指令' : '複製批改指令'}</h2>
+    <p class="muted">${lead ? esc(lead) : ''}${ok ? '打開 Gemini，在輸入框貼上後送出，就會看到批改結果。' : '請長按下面的文字，全選後複製；再打開 Gemini，貼上後送出。'}</p>
+    ${ok ? '' : `<textarea class="copybox" id="copyBox" readonly>${esc(p)}</textarea>`}
+    <div class="btn-row"><a class="btn primary" href="${AI_GEM}" target="_blank" rel="noopener">開啟 Gemini</a></div>
+    <p class="ai-note">也可以貼到 ChatGPT 或其他 AI。分數是估計，只供參考。</p>`);
+  if (!ok) setTimeout(() => { const b = $('#copyBox'); if (b) { b.focus(); b.select(); } }, 60);
+}
+// 「用 ChatGPT 批改」是真的連結（在新分頁打開），按下的那一刻才把指令放進網址
+function aiLink(e) {
+  const a = e.target.closest && e.target.closest('a[data-ai]'); if (!a) return;
+  const p = aiPrompt(a.dataset.ai);
+  if (!p) { e.preventDefault(); toast(a.dataset.ai === 'tr' ? '先在上面的格子寫英文，再交給 AI 批改' : '沒有打字的答案，無法交給 AI 批改'); return; }
+  const url = `${AI_GPT}?q=${encodeURIComponent(p)}`;
+  if (url.length > AI_MAX) { e.preventDefault(); aiCopy(a.dataset.ai, '內容太長，ChatGPT 的網址放不下，改用複製。'); return; }
+  a.href = url;
+}
+document.addEventListener('click', aiLink);
+document.addEventListener('auxclick', aiLink);
 
 /* ================= 綜合測驗 ================= */
 // S.cz.a["回-篇"] = 五個空格的作答（0–3，沒選是 -1）；S.cz.d["回-篇"] = [對答案那天, 答對題數]
@@ -1734,11 +1799,13 @@ function exSelf(e, r, g) {
     <div class="tr-ref"><span class="lab">參考譯文（斜線兩邊都可以；括號裡是可省略的字或另一種寫法）</span><p class="en ex-ref">${x.ref}</p></div>
     <div class="ex-pts"><span class="lab">評分重點</span>${x.pts}</div>
     <div><span class="lab">這題我得到</span><div class="ex-chips">${[8, 7, 6, 5, 4, 3, 2, 1, 0].map(hv => `<button type="button" data-act="exScore" data-k="t${k}" data-v="${hv}" aria-pressed="${v === hv}" aria-label="${fmtPt(hv / 2)} 分">${fmtPt(hv / 2)}</button>`).join('')}</div></div>
-  </section>`; }).join('');
+  </section>`; }).join('')
+    + aiBox('xt', r.tr.some(x => x.trim()), '中譯英', '交卷時中譯英沒有打字，無法交給 AI 批改。寫在紙上的，可以自己打進 ChatGPT 請它批改。');
   h += `<section class="card ex-self" id="exw2">
     <div class="ex-self-h"><b>英文作文</b><span class="num">${g.es != null ? `${fmtPt(g.es)} / 20 分` : '還沒自評'}</span></div>
     <details class="rd-more"><summary>題目與圖片</summary><div class="ex-prompt">${e.es.prompt}</div><div class="ex-figs">${e.es.fig}</div></details>
     <div class="tr-mine"><span class="lab">你的作文${typed ? `・約 ${wc} 個單詞・${pc} 段` : ''}</span>${typed ? `<p class="en">${esc(r.es)}</p>` : '<p class="muted">沒有打字。請拿出寫在紙上的作文對照。</p>'}</div>
+    ${aiBox('xe', typed, '作文', '交卷時作文沒有打字，無法交給 AI 批改。寫在紙上的，可以自己打進 ChatGPT 請它批改。')}
     <p class="ex-note" style="margin-top:0">四項各 0–5 分，加起來就是作文分數（滿分 20 分）。</p>
     ${EX_RUB.map(([nm, d], i) => { const v = sc.e[i], lv = v >= 0 ? exLvOf(v) : 0; return `<div class="ex-rub"><div class="ex-rub-h"><b>${nm}</b><span class="num">${v >= 0 ? `${v} 分` : '還沒選'}</span></div>
       <p><em>${EX_LV[lv]}（${EX_LVP[lv]}）</em>${d[lv]}</p>
@@ -2460,6 +2527,7 @@ const ACT = {
   trOpen: el => openTrans(+el.dataset.id),
   trGo: el => { const id = +el.dataset.id; if (!TRS || !TR_BY.has(id)) return; trFlush(); TTS.stop(); TRS = { id, shown: false }; renderTr(); },
   trShow: () => trShow(),
+  aiCopy: el => aiCopy(el.dataset.ai),
   trList: () => { closeOverlay(); go('trans'); },
   czNext: () => { const [no, pi] = czNext(); openCloze(no, pi); },
   czOpen: el => openCloze(+el.dataset.no, +el.dataset.pi),
@@ -2706,6 +2774,7 @@ if (ENV !== 'artifact' && 'serviceWorker' in navigator && (location.protocol ===
 // 給自動測試用
 window.__app = { get S() { return S; }, normalize, render, go, openWord, W, ORIG, PAST, PAST_BY, CARDS, ACT, makeQ, pickDistractors, record, rangeWords, startQuiz, startMock, pick, submitTyping, nextQ, rate, get Q() { return Q; }, get M() { return M; }, get F() { return F; }, lvl, levelCounts, searchWords, mixType, clash, TR, openTrans, get TRS() { return TRS; }, CZ, RD, BK, PS, MX, SETS, MODE_NO, openPick, openMixed, mxGrade, mxNorm, pkSents, get PKS() { return PKS; }, get MXS() { return MXS; }, get OV() { return OV; },
   bakDue, BAK_DAYS, BAK_GAP,
+  ai: { AI, prompt: aiPrompt, copy: aiCopy },
   ex: { EXM, EX_LIMIT, grade: exGrade, auto: exWordAuto, ex49, open: openExam, finish: exFinish, sweep: exSweep, get EXS() { return EXS; } },
   wk: { WEAK, WEAK_MIN, items: wkItems, stats: wkStats, rec: wkRec, wrong: wkWrong, open: wkOpen, get m() { return wkM; }, get g() { return wkG; } } };
 })();
