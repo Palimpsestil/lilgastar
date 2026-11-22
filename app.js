@@ -155,8 +155,8 @@ function exFresh(t0) { return { t0, t1: 0, d: 0, au: 0, a: Array(46).fill(-1), m
 
 /* ================= 儲存 ================= */
 const KEY = 'gsat1800-v1';
-// sound 預設開啟：單字旁邊會出現喇叭按鈕，點了才念。會「自己出聲」的只有三種情況，預設都不會發生：
-// autoSay（答題後自動念，預設關）、mixListen（綜合練習混入聽音題，預設關）、自己選了「聽音辨義」模式。
+// sound 預設開啟：單字旁邊會出現喇叭按鈕，點了才念；聽音題（聽音辨義）也是按播放鈕才念。
+// 會「自己出聲」的只有 autoSay（答題後自動念，預設關）。mixListen 是綜合練習要不要混入聽音題（要有聲音才答得出來，所以預設關）。
 // sv 是設定的版本：2 = 已經套用過「發音預設開啟」（見 normalize）
 const DEFAULTS = { goal: 30, newN: 10, grad: 2, sound: true, autoSay: false, mixListen: false, accent: 'en-US', rate: 0.9, autoNext: false,
   mixTyping: false, zhFirst: false, theme: 'auto', fs: 'm', exam: '2027-01-22', reviewN: 30, sv: 2 };
@@ -172,11 +172,12 @@ const num = (v, d = 0) => { v = +v; return Number.isFinite(v) ? v : d; };
 function cleanSess(x) {
   // 未完成的練習：逐欄檢查，任何一題不合格就整個丟掉
   if (!isObj(x) || !Array.isArray(x.qs) || !x.qs.length || x.qs.length > 400) return null;
-  const qs = [];
+  let qs = [];
+  const redo = [];   // 舊版存檔裡「答錯後再插進來補練一次」的題目
   for (const q of x.qs) {
     if (!isObj(q) || !TYPE_KEYS.includes(q.t) || !W[q.wi]) return null;
     const c = { t: q.t, wi: +q.wi };
-    if (q.retry) c.retry = 1;
+    redo.push(!!q.retry);
     if (q.t === 'past') { if (!PAST[q.pid]) return null; c.pid = +q.pid; }
     if (q.t === 'cloze' && !ORIG.has(c.wi)) return null;
     if (q.t === 'coll' || q.t === 'spell') {
@@ -193,6 +194,9 @@ function cleanSess(x) {
   const i = Math.max(0, Math.min(qs.length, Math.floor(num(x.i))));
   let a = null;
   if (isObj(x.a)) a = { ok: !!x.a.ok, ...(x.a.j != null ? { j: num(x.a.j, -1) } : {}), ...(x.a.v != null ? { v: String(x.a.v) } : {}) };
+  // 現在每一題只出現一次：舊存檔裡還沒做到的補練題直接拿掉（拿掉的都在目前這題之後，或就是還沒作答的這一題，所以 i 不用動）
+  qs = qs.filter((q, k) => !(redo[k] && (k > i || (k === i && !a))));
+  if (i >= qs.length) return null;   // 剩下的都做完了，沒有可以接著做的
   return { title: String(x.title || '練習').slice(0, 40), mode: MODE_KEYS.concat('word').includes(x.mode) ? x.mode : 'mix', qs, i,
     n: Math.max(0, num(x.n)), c: Math.max(0, num(x.c)), wrong: (Array.isArray(x.wrong) ? x.wrong : []).map(Number).filter(k => W[k]),
     t0: num(x.t0, Date.now()), a, words: (Array.isArray(x.words) ? x.words : []).map(Number).filter(k => W[k]) };
@@ -487,13 +491,6 @@ function makeQ(t, w, p) {
   const ds = pickDistractors(w);
   return { t, wi: w.i, opts: shuffle([w, ...ds]).map(x => ({ t: t === 'c2e' ? x.w : x.zh, wi: x.i, ok: x === w ? 1 : 0 })) };
 }
-function retryOf(q) {
-  const c = { ...q, retry: 1 };
-  if (q.opts && q.t !== 'past') c.opts = shuffle(q.opts);
-  if (q.h) c.h = 1;
-  return c;
-}
-
 /* ================= 範圍與排序 ================= */
 const FILTERS = [['all', '全部'], ['new', '沒學過'], ['learning', '學習中'], ['due', '到期複習'], ['wrong', '錯題本'], ['fav', '收藏'], ['ans', '曾當考題答案'], ['recent', '近十年學測出現']];
 function passFilter(w, f, t) {
@@ -813,7 +810,7 @@ function vMe() {
     ${row('每次學新字', '「學新字」一次幾個', sel('newN', [5, 10, 15, 20, 30].map(v => [v, `${v} 個`])))}
     ${row('每輪複習上限', '「今日複習」一次最多幾個字', sel('reviewN', [20, 30, 50, 100].map(v => [v, `${v} 個`])))}
     ${row('錯題本自動移出', '答錯後，在幾個不同的日子答對就移出', sel('grad', [[1, '答對 1 天'], [2, '答對 2 天'], [3, '答對 3 天'], [0, '不自動移出']]))}
-    ${TTS.ok ? row('發音', '單字旁顯示喇叭按鈕，點了才念（用裝置內建的英文語音）', sw('sound', '發音')) + row('答題後自動念出單字', '', sw('autoSay', '答題後自動念出單字')) + row('綜合練習加入聽音題', '今日複習、綜合練習會混入「聽發音選意思」，題目一出現就會念', sw('mixListen', '綜合練習加入聽音題')) + row('口音', '', sel('accent', [['en-US', '美式'], ['en-GB', '英式']])) + row('語速', '', sel('rate', [[0.7, '慢'], [0.9, '稍慢'], [1, '正常']])) : row('發音', '這個瀏覽器不支援語音，聽音題型無法使用', '')}
+    ${TTS.ok ? row('發音', '單字旁顯示喇叭按鈕，點了才念（用裝置內建的英文語音）', sw('sound', '發音')) + row('答題後自動念出單字', '', sw('autoSay', '答題後自動念出單字')) + row('綜合練習加入聽音題', '今日複習、綜合練習會混入「聽發音選意思」的題目', sw('mixListen', '綜合練習加入聽音題')) + row('口音', '', sel('accent', [['en-US', '美式'], ['en-GB', '英式']])) + row('語速', '', sel('rate', [[0.7, '慢'], [0.9, '稍慢'], [1, '正常']])) : row('發音', '這個瀏覽器不支援語音，聽音題型無法使用', '')}
     ${row('答對自動下一題', '答對後 1 秒自動換題', sw('autoNext', '答對自動下一題'))}
     ${row('綜合練習加入拼寫題', '混入拼字和搭配詞填空', sw('mixTyping', '綜合練習加入拼寫題'))}
     ${row('字卡先看中文', '正面顯示中文，翻面看英文', sw('zhFirst', '字卡先看中文'))}
@@ -2171,11 +2168,10 @@ function renderQ() {
   const q = Q.qs[Q.i], w = W[q.wi];
   Q.a = null; headerQ();
   let h = '';
-  if (q.retry) h += '<p class="kicker" style="color:var(--rose-ink)">剛才答錯的題目，再試一次（不計分）</p>';
   switch (q.t) {
     case 'e2c': h += `<div class="prompt"><p class="kicker">選出正確的中文意思</p><div class="hw">${esc(w.w)}${sayBtn(w.say)}</div><p class="pos">${esc(w.p)}</p></div>`; break;
     case 'c2e': h += `<div class="prompt"><p class="kicker">選出正確的英文單字</p><div class="zhq">${esc(w.zh)}</div><p class="pos">${esc(w.p)}</p></div>`; break;
-    case 'listen': h += `<div class="prompt"><p class="kicker">聽發音，選出正確的意思</p><button class="play" type="button" data-act="say" data-text="${esc(w.say)}" aria-label="播放發音">${ICON.speak}</button><p class="muted" style="font-size:.85rem">沒聽清楚可以再按一次</p></div>`; break;
+    case 'listen': h += `<div class="prompt"><p class="kicker">聽發音，選出正確的意思</p><button class="play" type="button" data-act="say" data-text="${esc(w.say)}" aria-label="播放發音">${ICON.speak}</button><p class="muted" style="font-size:.85rem">按一下播放發音，可以重複聽</p></div>`; break;
     case 'cloze': h += `<p class="kicker">選出最適當的選項・原創題</p><p class="stem">${blankStem(ORIG.get(w.i).s)}</p>`; break;
     case 'past': { const p = PAST[q.pid]; h += `<p class="kicker">歷屆詞彙題・${esc(p.src)} 第 ${p.no} 題</p><p class="stem">${pastBlank(p)}</p>`; break; }
     case 'coll': h += `<div class="prompt"><p class="kicker">填入常見搭配裡缺少的字</p><div class="colloc-q">${collQ(q)}</div><p><span class="pos">${esc(w.p)}</span>　${esc(w.zh)}</p></div>`; break;
@@ -2191,7 +2187,7 @@ function renderQ() {
   h += '<div id="fb"></div>';
   $('#qbody').innerHTML = h;
   $('#quiz').scrollTop = 0;
-  if (q.t === 'listen') setTimeout(() => TTS.say(w.say), 250);
+  // 聽音題也不自動播放：按中間的播放鈕才念
   if (!q.opts) setTimeout(() => { const i = $('#typeIn'); if (i) i.focus({ preventScroll: true }); }, 60);
 }
 function pick(j) {
@@ -2225,11 +2221,9 @@ function hint() {
   const inp = $('#typeIn'); if (inp) inp.focus({ preventScroll: true });
 }
 function afterAnswer(q, ok, how) {
-  if (!q.retry) {
-    Q.n++; if (ok) Q.c++; else Q.wrong.push(q.wi);
-    record(W[q.wi], ok, q.t, how);
-    if (!ok) Q.qs.splice(Math.min(Q.i + 4, Q.qs.length), 0, retryOf(q));
-  }
+  // 每一題只出現一次。答錯的字由 record() 收進錯題本（之後在錯題本或今日複習再練），這一輪不會再重複出題
+  Q.n++; if (ok) Q.c++; else Q.wrong.push(q.wi);
+  record(W[q.wi], ok, q.t, how);
   S.sess = Q; save(); headerQ();
   showFb(q, ok, how);
   if (q.t !== 'listen' && S.set.autoSay) TTS.say(W[q.wi].say);
@@ -2249,7 +2243,7 @@ function optList(q, pj) {
 function showFb(q, ok, how) {
   const w = W[q.wi];
   let h = `<div class="fb ${ok ? 'ok' : 'no'}">
-    <div class="fb-h"><b>${ok ? (how.hint ? '答對了（有用提示）' : '答對了') : '答錯了'}</b>${q.retry ? '<span class="tag">補練不計分</span>' : ''}</div>
+    <div class="fb-h"><b>${ok ? (how.hint ? '答對了（有用提示）' : '答對了') : '答錯了'}</b></div>
     <div class="fb-word"><button class="w" type="button" data-act="word" data-wi="${w.i}">${esc(w.w)}</button><span class="pos">${esc(w.p)}</span><span class="z">${esc(w.zh)}</span><span class="tools">${sayBtn(w.say, 'icon-btn')}${starBtn(w)}</span></div>
     <div class="colls">${w.k.map(k => `<span>${esc(k.replace(/[{}]/g, ''))}</span>`).join('')}</div>`;
   const pj = Q.a ? Q.a.j : -1;
@@ -2262,7 +2256,7 @@ function showFb(q, ok, how) {
     if (q.t === 'spell' && w.forms.length > 1) h += `<p class="muted" style="font-size:.85rem">寫成 ${w.forms.map(esc).join(' 或 ')} 都算對</p>`;
     if (w.ex) h += exHTML(w.ex);
   }
-  h += `<div class="fb-actions">${ok && !q.retry && lvl(w) < 3 ? `<button class="btn" type="button" data-act="easy" data-wi="${w.i}">太簡單，標為精熟</button>` : ''}<button class="btn primary" type="button" data-act="next" id="nextBtn">${Q.i + 1 >= Q.qs.length ? '看結果' : '下一題'}</button></div></div>`;
+  h += `<div class="fb-actions">${ok && lvl(w) < 3 ?`<button class="btn" type="button" data-act="easy" data-wi="${w.i}">太簡單，標為精熟</button>` : ''}<button class="btn primary" type="button" data-act="next" id="nextBtn">${Q.i + 1 >= Q.qs.length ? '看結果' : '下一題'}</button></div></div>`;
   $('#fb').innerHTML = h;
   setTimeout(() => { const f = $('#fb .fb'); if (f) f.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); if (q.opts) { const b = $('#nextBtn'); if (b) b.focus({ preventScroll: true }); } }, 40);
 }
