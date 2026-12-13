@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script>try{var t=localStorage.getItem("gsat1800-look");var r=document.documentElement;if(t==="dark")r.setAttribute("data-theme","dark");else if(t==="auto")r.removeAttribute("data-theme")}catch(e){}</script>
 <title>學測英文復興計劃</title>
-<meta name="description" content="學測英文核心 1800 單字的線上練習：英選中、中選英、原創題、歷屆詞彙題、搭配詞與拼字，另有綜合測驗、文意選填、篇章結構、閱讀測驗、混合題與中譯英題組，以及 5 回計時 100 分鐘的整份模擬考，錯題本與間隔複習，進度存在自己的裝置。">
+<meta name="description" content="學測英文核心 1800 單字的線上練習：英選中、中選英、原創題、歷屆詞彙題、搭配詞與拼字，另有綜合測驗、文意選填、篇章結構、閱讀測驗、混合題與中譯英題組，以及 8 回計時 100 分鐘的整份模擬考（含 3 回衝刺模擬考）、考前 300 字衝刺單字，錯題本與間隔複習，進度存在自己的裝置。">
 <meta name="theme-color" content="#F3EDFA">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png" type="image/png">
@@ -13,11 +14,11 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="學測英文復興計劃">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&display=swap">
-<link rel="stylesheet" href="app.css?v=0ff55709">
+<link rel="stylesheet" href="app.css?v=897434ef">
 </head>
 <body>
 <div class="app" id="app">
-  <main id="view" class="view" tabindex="-1"></main>
+  <main id="view" class="view" tabindex="-1"><div class="boot" role="status"><b>學測英文復興計劃</b><span>題庫載入中，第一次開啟要等幾秒</span></div></main>
   <nav class="tabs" aria-label="主要分頁">
     <a href="#home" data-tab="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg><span>今日</span></a>
     <a href="#practice" data-tab="practice"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5z"/><path d="m8.5 12 2.5 2.5 4.5-5"/></svg><span>練習</span></a>
@@ -53,10 +54,12 @@
 </div>
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="srLive" class="sr" role="status" aria-live="polite"></div>
 <noscript><p style="padding:24px">這個練習網頁需要開啟 JavaScript。</p></noscript>
 
-<script>window.APP_VER="0ff55709";</script>
-<script src="data.js?v=0ff55709"></script>
-<script src="app.js?v=0ff55709"></script>
+<script>window.APP_VER="897434ef";</script>
+<script src="data.js?v=61615a21"></script>
+<script src="data2.js?v=c741707c" async></script>
+<script src="app.js?v=897434ef"></script>
 </body>
 </html>

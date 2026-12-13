@@ -95,28 +95,61 @@ const TR_TH = DATA.TH || {};
 const TR = (DATA.T || []).map(a => ({ id: a[0], th: a[1], title: a[2], s: a[3].map(x => ({ zh: x[0], ref: x[1], alt: x[2], pat: x[3], key: x[4], warn: x[5], wis: x[6] })) }));
 const TR_BY = new Map(TR.map(t => [t.id, t]));
 
-// 閱讀測驗：每回 3 篇；每篇 [題材, 英文段落[], 題目[[題幹, 選項[], 圖片選項[], 答案 0–3, 題型, 詳解, 選項中譯]], 中譯段落[], 字詞[[字, 詞性, 中文]], 字數]
-const RD = (DATA.R || []).map(a => ({ no: a[0], p: a[1].map(x => ({ topic: x[0], text: x[1], q: x[2].map(q => ({ s: q[0], o: q[1], fig: q[2], a: q[3], t: q[4], e: q[5], z: q[6] })), zh: x[3], v: x[4], wc: x[5] })) }));
-const RD_BY = new Map(RD.map(r => [r.no, r]));
-const RD_N = RD.reduce((n, r) => n + r.p.length, 0);
+// 題組資料（綜合測驗、閱讀測驗、文意選填、篇章結構、混合題、模擬考，約 1.4 MB）放在 data2.js，在背景載入，首頁和單字練習不用等它。
+// 載入前這些清單都是空的：題組頁先顯示「載入中」，存檔裡的題組紀錄原樣留在 PEND（見 normalize、fullS），到了再由 pReady 整理。
+let RD = [], RD_BY = new Map(), RD_N = 0, CZ = [], CZ_BY = new Map(), CZ_N = 0, BK = [], BK_BY = new Map(), PS = [], PS_BY = new Map(),
+  MX = [], MX_BY = new Map(), EXM = [], EXM_BY = new Map(), EX_SETS = [], EX_SET_BY = {};
+let PREADY = false, PEND = null;
+const PKEYS = ['cz', 'rd', 'bk', 'ps', 'mx', 'ex'];   // 存檔裡屬於題組的欄位
+const PN = DATA.PN || {};   // 各題組的回數（build.py 放在 data.js），題組資料到之前，模式清單和編號照這個排
+function initP(D) {
+  // 閱讀測驗：每回 3 篇；每篇 [題材, 英文段落[], 題目[[題幹, 選項[], 圖片選項[], 答案 0–3, 題型, 詳解, 選項中譯]], 中譯段落[], 字詞[[字, 詞性, 中文]], 字數]
+  RD = (D.R || []).map(a => ({ no: a[0], p: a[1].map(x => ({ topic: x[0], text: x[1], q: x[2].map(q => ({ s: q[0], o: q[1], fig: q[2], a: q[3], t: q[4], e: q[5], z: q[6] })), zh: x[3], v: x[4], wc: x[5] })) }));
+  RD_BY = new Map(RD.map(r => [r.no, r]));
+  RD_N = RD.reduce((n, r) => n + r.p.length, 0);
 
-// 綜合測驗：每回 2 篇；每篇 [英文段落[]（含 [n] 空格）, 題目[[選項[4], 答案 0–3, 考點, 詳解, 選項中譯]], 中譯段落[], 字數]
-const CZ = (DATA.C || []).map(a => ({ no: a[0], p: a[1].map(x => ({ text: x[0], q: x[1].map(q => ({ o: q[0], a: q[1], t: q[2], e: q[3], z: q[4] })), zh: x[2], wc: x[3] })) }));
-const CZ_BY = new Map(CZ.map(r => [r.no, r]));
-const CZ_N = CZ.reduce((n, r) => n + r.p.length, 0);
+  // 綜合測驗：每回 2 篇；每篇 [英文段落[]（含 [n] 空格）, 題目[[選項[4], 答案 0–3, 考點, 詳解, 選項中譯]], 中譯段落[], 字數]
+  CZ = (D.C || []).map(a => ({ no: a[0], p: a[1].map(x => ({ text: x[0], q: x[1].map(q => ({ o: q[0], a: q[1], t: q[2], e: q[3], z: q[4] })), zh: x[2], wc: x[3] })) }));
+  CZ_BY = new Map(CZ.map(r => [r.no, r]));
+  CZ_N = CZ.reduce((n, r) => n + r.p.length, 0);
 
-// 文意選填：每回 [回數, 題材, 英文段落[]（[[n]] 是空格）, 選項[10], 每格 [答案 0–9, 詞性, 解析], 中譯段落[], 字數]
-const BK = (DATA.B || []).map(a => ({ no: a[0], topic: a[1], text: a[2], o: a[3], q: a[4].map(q => ({ a: q[0], pos: q[1], e: q[2] })), zh: a[5], wc: a[6] }));
-const BK_BY = new Map(BK.map(r => [r.no, r]));
-// 篇章結構：每回 [回數, 題材, 英文段落[]（[[n]] 是空格）, 選項[5], 答案[4]（0–4）, 解析[4], [多餘選項, 解析], 中譯段落[], 字數]
-const PS = (DATA.PS || []).map(a => ({ no: a[0], topic: a[1], text: a[2], o: a[3], a: a[4], e: a[5], x: a[6], zh: a[7], wc: a[8] }));
-const PS_BY = new Map(PS.map(r => [r.no, r]));
-// 混合題：每回 [回數, 類型 F/P/L, 題材, 前言, 段落 [代號, 標題, 內文], 填充 [句子, [[可接受的答案], 原文用字, 解析]×2],
-//   多選 [題幹, 選項（只有雙文題有）, 答案代號, 解析], 簡答 [題幹, [可接受的答案], 解析], 中譯[]]
-const MX = (DATA.MX || []).map(a => ({ no: a[0], type: a[1], topic: a[2], intro: a[3], b: a[4].map(x => ({ k: x[0], h: x[1], t: x[2] })),
-  f: { s: a[5][0], a: a[5][1].map(x => ({ w: x[0], src: x[1], e: x[2] })) }, m: { s: a[6][0], o: a[6][1], a: a[6][2], e: a[6][3] },
-  s: { s: a[7][0], a: a[7][1], e: a[7][2] }, zh: a[8] }));
-const MX_BY = new Map(MX.map(r => [r.no, r]));
+  // 文意選填：每回 [回數, 題材, 英文段落[]（[[n]] 是空格）, 選項[10], 每格 [答案 0–9, 詞性, 解析], 中譯段落[], 字數]
+  BK = (D.B || []).map(a => ({ no: a[0], topic: a[1], text: a[2], o: a[3], q: a[4].map(q => ({ a: q[0], pos: q[1], e: q[2] })), zh: a[5], wc: a[6] }));
+  BK_BY = new Map(BK.map(r => [r.no, r]));
+  // 篇章結構：每回 [回數, 題材, 英文段落[]（[[n]] 是空格）, 選項[5], 答案[4]（0–4）, 解析[4], [多餘選項, 解析], 中譯段落[], 字數]
+  PS = (D.PS || []).map(a => ({ no: a[0], topic: a[1], text: a[2], o: a[3], a: a[4], e: a[5], x: a[6], zh: a[7], wc: a[8] }));
+  PS_BY = new Map(PS.map(r => [r.no, r]));
+  // 混合題：每回 [回數, 類型 F/P/L, 題材, 前言, 段落 [代號, 標題, 內文], 填充 [句子, [[可接受的答案], 原文用字, 解析]×2],
+  //   多選 [題幹, 選項（只有雙文題有）, 答案代號, 解析], 簡答 [題幹, [可接受的答案], 解析], 中譯[]]
+  MX = (D.MX || []).map(a => ({ no: a[0], type: a[1], topic: a[2], intro: a[3], b: a[4].map(x => ({ k: x[0], h: x[1], t: x[2] })),
+    f: { s: a[5][0], a: a[5][1].map(x => ({ w: x[0], src: x[1], e: x[2] })) }, m: { s: a[6][0], o: a[6][1], a: a[6][2], e: a[6][3] },
+    s: { s: a[7][0], a: a[7][1], e: a[7][2] }, zh: a[8] }));
+  MX_BY = new Map(MX.map(r => [r.no, r]));
+
+  // 模擬考：整份試卷（模擬考區 5 回＋衝刺模擬考 3 回，兩個入口），題號和學測一樣（第壹部分選擇題 1–46、第貳部分混合題 47–50、第參部分中譯英 2 題和英文作文）。
+  // 每回 [回數, 名稱, 詞彙 10 題, 綜合測驗 2 篇, 文意選填, 篇章結構, 閱讀測驗 3 篇, 混合題, 中譯英 2 題, 作文, 所屬的區（'' 模擬考區／'news' 衝刺模擬考）]；各欄位見 build.py 的 _ex_load。
+  // 題目、詳解、中譯是本站自己寫的 HTML（build.py 只放行 i、b、u、br 等少數標籤），所以直接顯示、不跳脫。
+  EXM = (D.EX || []).map(([no, name, v, c, b, ps, r, m, t, es, st]) => {
+    const e = { no, name, set: st || '',
+      v: v.map(x => ({ s: x[0], o: x[1], a: x[2], zh: x[3], oz: x[4], e: x[5] })),
+      c: c.map(x => ({ topic: x[0], p: x[1], q: x[2].map(q => ({ o: q[0], a: q[1], oz: q[2], e: q[3] })), zh: x[3] })),
+      b: { topic: b[0], p: b[1], o: b[2], a: b[3], oz: b[4], tip: b[5], zh: b[6], e: b[7] },
+      ps: { topic: ps[0], p: ps[1], o: ps[2], a: ps[3], oz: ps[4], zh: ps[5], e: ps[6], tip: ps[7] },
+      r: r.map(x => ({ topic: x[0], p: x[1], q: x[2].map(q => ({ s: q[0], o: q[1], fig: q[2], a: q[3], z: q[4], e: q[5] })), zh: x[3] })),
+      // 混合題：fa/fp = 47、48 的正解／字形不對但給 1 分的寫法，ma = 49 正解（排序過的代號），mkey = 詳解寫的正解，mn = 49 的選項數，sa/sp = 50 同 fa/fp，si = 47–50 的 [答案, 詳解]
+      m: { topic: m[0], type: m[1], intro: m[2], b: m[3].map(x => ({ k: x[0], h: x[1], t: x[2] })), ins: m[4], fill: m[5], fa: m[6], fp: m[7],
+        ms: m[8], mo: m[9], ma: m[10], mkey: m[11], mn: m[12], ss: m[13], sa: m[14], sp: m[15], si: m[16], zh: m[17] },
+      t: t.map(x => ({ zh: x[0], ref: x[1], pts: x[2] })),
+      es: { prompt: es[0], fig: es[1], sol: es[2], ft: es[3] || '' } };   // ft：圖片的文字描述（AI 批改要用，AI 看不到 SVG）
+    // 第 1–46 題的正解（選項編號），和作答陣列 S.ex[回].a 一一對應
+    e.key = [...e.v.map(q => q.a), ...e.c.flatMap(p => p.q.map(q => q.a)), ...e.b.a, ...e.ps.a, ...e.r.flatMap(p => p.q.map(q => q.a))];
+    e.mk = e.m.type === 'P' ? 'ABCDEFGHIJ'.slice(0, e.m.mo.length) : e.m.b.map(x => x.k).join('');   // 49 題可以選的代號
+    return e;
+  });
+  EXM_BY = new Map(EXM.map(e => [e.no, e]));
+  exSets(EXM);
+  PREADY = true;
+}
 // 混合題多選可以選的代號：雙文題是選項 A–F，論壇題和列舉題是各段的代號
 function mxKeys(r) { return r.m.o.length ? 'ABCDEF'.slice(0, r.m.o.length) : r.b.map(x => x.k).join(''); }
 // 比對手寫的答案：不分大小寫，去掉雙引號、前後的空白和句尾標點
@@ -128,41 +161,47 @@ function mxGrade(r, a) {
   return { f, m, s, n: f.filter(Boolean).length + (m ? 1 : 0) + (s ? 1 : 0) };
 }
 
-// 模擬考：5 回整份試卷，題號和學測一樣（第壹部分選擇題 1–46、第貳部分混合題 47–50、第參部分中譯英 2 題和英文作文）。
-// 每回 [回數, 名稱, 詞彙 10 題, 綜合測驗 2 篇, 文意選填, 篇章結構, 閱讀測驗 3 篇, 混合題, 中譯英 2 題, 作文]；各欄位見 build.py 的 _ex_load。
-// 題目、詳解、中譯是本站自己寫的 HTML（build.py 只放行 i、b、u、br 等少數標籤），所以直接顯示、不跳脫。
-const EXM = (DATA.EX || []).map(([no, name, v, c, b, ps, r, m, t, es]) => {
-  const e = { no, name,
-    v: v.map(x => ({ s: x[0], o: x[1], a: x[2], zh: x[3], oz: x[4], e: x[5] })),
-    c: c.map(x => ({ topic: x[0], p: x[1], q: x[2].map(q => ({ o: q[0], a: q[1], oz: q[2], e: q[3] })), zh: x[3] })),
-    b: { topic: b[0], p: b[1], o: b[2], a: b[3], oz: b[4], tip: b[5], zh: b[6], e: b[7] },
-    ps: { topic: ps[0], p: ps[1], o: ps[2], a: ps[3], oz: ps[4], zh: ps[5], e: ps[6], tip: ps[7] },
-    r: r.map(x => ({ topic: x[0], p: x[1], q: x[2].map(q => ({ s: q[0], o: q[1], fig: q[2], a: q[3], z: q[4], e: q[5] })), zh: x[3] })),
-    // 混合題：fa/fp = 47、48 的正解／字形不對但給 1 分的寫法，ma = 49 正解（排序過的代號），mkey = 詳解寫的正解，mn = 49 的選項數，sa/sp = 50 同 fa/fp，si = 47–50 的 [答案, 詳解]
-    m: { topic: m[0], type: m[1], intro: m[2], b: m[3].map(x => ({ k: x[0], h: x[1], t: x[2] })), ins: m[4], fill: m[5], fa: m[6], fp: m[7],
-      ms: m[8], mo: m[9], ma: m[10], mkey: m[11], mn: m[12], ss: m[13], sa: m[14], sp: m[15], si: m[16], zh: m[17] },
-    t: t.map(x => ({ zh: x[0], ref: x[1], pts: x[2] })),
-    es: { prompt: es[0], fig: es[1], sol: es[2], ft: es[3] || '' } };   // ft：圖片的文字描述（AI 批改要用，AI 看不到 SVG）
-  // 第 1–46 題的正解（選項編號），和作答陣列 S.ex[回].a 一一對應
-  e.key = [...e.v.map(q => q.a), ...e.c.flatMap(p => p.q.map(q => q.a)), ...e.b.a, ...e.ps.a, ...e.r.flatMap(p => p.q.map(q => q.a))];
-  e.mk = e.m.type === 'P' ? 'ABCDEFGHIJ'.slice(0, e.m.mo.length) : e.m.b.map(x => x.k).join('');   // 49 題可以選的代號
-  return e;
-});
-const EXM_BY = new Map(EXM.map(e => [e.no, e]));
+// 300 字衝刺：每組 [組別, 單字[[字, 級別, 標籤 0／1 學測考過／2 指考考過／3 考過, 列[[詞性, 詞義, 搭配（**粗體**）, 黃底 0/1]], 常見陷阱[], 意思相近的字[]]]]
+const SP = (DATA.SP || []).map(a => ({ no: a[0],
+  w: a[1].map(x => ({ w: x[0], g: a[0], lv: x[1], tag: x[2], s: x[3].map(r => ({ p: r[0], zh: r[1], k: r[2], y: r[3] })), t: x[4] || [], n: new Set(x[5] || []) })) }));
+const SP_BY = new Map(SP.map(g => [g.no, g]));
+const SP_W = new Map();
+SP.forEach(g => g.w.forEach(x => SP_W.set(x.w, x)));
+const SP_N = SP_W.size;
+const SP_VER = 3;   // 2026-12-02 改成 300 字打亂分 10 組（2 是 200 字那一版）；存檔的 sp.v 不同就不讀舊紀錄
+
+// 兩個入口：模擬考區（第 1–5 回）和衝刺模擬考（第 6–8 回，2026-11-30 新增）。回數 no 是存檔用的代號，全站不重複；
+// e.idx 是在自己那一區的第幾回，e.label 是提示訊息用的全名（衝刺卷第一回），e.g 是所屬的區。
+const EX_GROUPS = [
+  { id: '', route: 'exam', title: '模擬考區', run: '模擬考', tag: '', eyebrow: '整份試卷・依學測題型與配分', line: n => `${n} 回整份試卷・計時 100 分鐘`,
+    intro: n => `${n} 回整份試卷，題型與配分和學測相同，一次作答 100 分鐘。`, pills: ['計時 100 分鐘', '交卷才對答案', '題目不和練習區共用'] },
+  { id: 'news', route: 'exnews', title: '衝刺模擬考', run: '衝刺模擬考', tag: '衝刺卷', eyebrow: '整份試卷・閱讀測驗取材自近兩年的新聞', line: n => `${n} 回整份試卷・閱讀測驗是 2025–2026 年的時事`,
+    intro: n => `${n} 回全新的整份試卷，題型與配分和學測相同。閱讀測驗取材自 2025–2026 年的新聞，詞彙題避開近七年考過的字。`, pills: ['計時 100 分鐘', '閱讀測驗是時事題材', '和模擬考區不重複'] },
+];
+function exSets(list) {
+  EX_SETS = EX_GROUPS.map(g => ({ ...g, list: list.filter(e => e.set === g.id) })).filter(g => g.list.length);
+  EX_SETS.forEach(g => g.list.forEach((e, i) => { e.idx = i + 1; e.g = g; e.label = g.tag + e.name; }));
+  EX_SET_BY = Object.fromEntries(EX_SETS.map(g => [g.route, g]));
+}
+exSets((PN.EX || []).map(([no, name, set]) => ({ no, name, set })));   // 題組資料到之前，模擬考入口先用 data.js 裡的回數和名稱排好
 const EX_LIMIT = 100 * 60;   // 作答時間（秒）
 const exOptN = n => n <= 20 ? 4 : n <= 30 ? 10 : n <= 34 ? 5 : 4;   // 第 n 題有幾個選項
+if (window.DATA2) initP(window.DATA2);   // data2.js 已經先到（預覽版、或從快取讀得快）
 function exFresh(t0) { return { t0, t1: 0, d: 0, au: 0, a: Array(46).fill(-1), m: { f: ['', ''], m: '', s: '' }, tr: ['', ''], es: '', fl: [], sc: { f: [-1, -1], s: -1, t: [-1, -1], e: [-1, -1, -1, -1], w: 0, p: 0 } }; }
 
 /* ================= 儲存 ================= */
 const KEY = 'gsat1800-v1';
+// 外觀另外存一份在這個小欄位：index.html 開頭的一小段程式會先讀它，選深色的人打開時就不會先閃一下淺色（見 applyLook 和 build.py）
+const LOOK_KEY = 'gsat1800-look';
 // sound 預設開啟：單字旁邊會出現喇叭按鈕，點了才念；聽音題（聽音辨義）也是按播放鈕才念。
 // 會「自己出聲」的只有 autoSay（答題後自動念，預設關）。mixListen 是綜合練習要不要混入聽音題（要有聲音才答得出來，所以預設關）。
-// sv 是設定的版本：2 = 已經套用過「發音預設開啟」（見 normalize）
+// theme 預設淺色（不跟著手機的深色模式走；要深色或跟隨系統可以在設定裡選）。
+// sv 是設定的版本：2 = 已經套用過「發音預設開啟」，3 = 已經套用過「外觀預設淺色」（見 normalize）
 const DEFAULTS = { goal: 30, newN: 10, grad: 2, sound: true, autoSay: false, mixListen: false, accent: 'en-US', rate: 0.9, autoNext: false,
-  mixTyping: false, zhFirst: false, theme: 'auto', fs: 'm', exam: '2027-01-22', reviewN: 30, sv: 2 };
+  mixTyping: false, zhFirst: false, theme: 'light', fs: 'm', exam: '2027-01-22', reviewN: 30, sv: 3 };
 const SETUP0 = { mode: 'e2c', cards: CARDS.map(c => c.no), levels: [3, 4, 5], filter: 'all', count: 20, order: 'random',
   mockN: 10, mockSrc: 'mix', mockTimed: true };
-function fresh() { return { app: 'gsat1800', v: 1, w: {}, days: {}, modes: {}, fav: {}, set: { ...DEFAULTS }, setup: { ...SETUP0, cards: SETUP0.cards.slice() }, sess: null, tr: { d: {}, a: {} }, cz: { d: {}, a: {} }, rd: { d: {}, a: {} }, bk: { d: {}, a: {} }, ps: { d: {}, a: {} }, mx: { d: {}, a: {} }, ex: {}, bak: { d: 0, s: 0 }, since: dkey() }; }
+function fresh() { return { app: 'gsat1800', v: 1, w: {}, days: {}, modes: {}, fav: {}, set: { ...DEFAULTS }, setup: { ...SETUP0, cards: SETUP0.cards.slice() }, sess: null, tr: { d: {}, a: {} }, cz: { d: {}, a: {} }, rd: { d: {}, a: {} }, bk: { d: {}, a: {} }, ps: { d: {}, a: {} }, mx: { d: {}, a: {} }, ex: {}, sp: { c: {}, e: {}, f: {}, x: {}, v: SP_VER }, bak: { d: 0, s: 0 }, since: dkey() }; }
 const HEADS = new Set(W.map(w => w.w));
 const TYPE_KEYS = ['e2c', 'c2e', 'cloze', 'past', 'listen', 'coll', 'spell'];
 const MODE_KEYS = ['e2c', 'c2e', 'cloze', 'mix', 'past', 'mock', 'cards', 'coll', 'spell', 'listen'];
@@ -203,6 +242,7 @@ function cleanSess(x) {
 }
 function normalize(o) {
   const s = fresh();
+  if (!PREADY) PEND = isObj(o) ? Object.fromEntries(PKEYS.filter(k => isObj(o[k])).map(k => [k, o[k]])) : {};   // 題組資料還沒到：這幾欄先原樣保留
   if (!isObj(o)) return s;
   if (isObj(o.w)) for (const k in o.w) {
     const r = o.w[k]; if (!HEADS.has(k) || !isObj(r)) continue;
@@ -278,6 +318,12 @@ function normalize(o) {
       s.ex[k] = r;
     }
   }
+  if (isObj(o.sp) && o.sp.v === SP_VER) {   // 舊版（200 字、分類分組的 300 字）的組別內容不同，不沿用
+    // 300 字衝刺：c／e = 中選英／英選中每組最近一次整組測驗 [那天, 答對, 題數]，f = 這一組字卡看完那天，x = 答錯、還沒再答對的字（值是答錯那天）
+    for (const m of ['c', 'e']) if (isObj(o.sp[m])) for (const k in o.sp[m]) { const v = o.sp[m][k], g = SP_BY.get(+k); if (g && String(+k) === k && Array.isArray(v)) s.sp[m][k] = [num(v[0], today()), Math.max(0, Math.min(g.w.length, Math.floor(num(v[1])))), g.w.length]; }
+    if (isObj(o.sp.f)) for (const k in o.sp.f) if (SP_BY.has(+k) && String(+k) === k && num(o.sp.f[k]) > 0) s.sp.f[k] = num(o.sp.f[k]);
+    if (isObj(o.sp.x)) for (const k in o.sp.x) if (SP_W.has(k) && num(o.sp.x[k]) > 0) s.sp.x[k] = num(o.sp.x[k]);
+  }
   if (isObj(o.modes)) for (const k of TYPE_KEYS) { const r = o.modes[k]; if (isObj(r)) s.modes[k] = { q: num(r.q), c: num(r.c) }; }
   if (isObj(o.fav)) for (const k in o.fav) if (HEADS.has(k) && o.fav[k]) s.fav[k] = num(o.fav[k], today());
   const src = isObj(o.set) ? o.set : {};
@@ -292,6 +338,9 @@ function normalize(o) {
     s.set.sound = true; s.set.mixListen = had;
     if (!had) s.set.autoSay = false;
   }
+  // 2026-11 起外觀預設淺色。舊存檔裡的「跟隨系統」同樣分不出是沒動過還是自己選的，所以 sv 不到 3 的存檔改成淺色一次：
+  // 自己選了深色的人不動；之後再選「跟隨系統」會記住。這裡只動 theme 這一個設定，學習紀錄完全不碰
+  if (isObj(o.set) && !(num(src.sv) >= 3) && s.set.theme === 'auto') s.set.theme = 'light';
   if (typeof src.exam === 'string' && dnum(src.exam) != null) s.set.exam = src.exam;
   const su = isObj(o.setup) ? o.setup : {};
   if (MODE_KEYS.includes(su.mode)) s.setup.mode = su.mode;
@@ -312,8 +361,9 @@ function normalize(o) {
 let storeOK = true;
 function load() { try { const t = localStorage.getItem(KEY); return normalize(t ? JSON.parse(t) : null); } catch (e) { storeOK = false; return fresh(); } }
 let S = load();
+const fullS = () => (PEND ? { ...S, ...PEND } : S);   // 題組資料還沒到時，存檔和備份要放回原樣保留的題組紀錄
 function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(S)); storeOK = true; }
+  try { localStorage.setItem(KEY, JSON.stringify(fullS())); storeOK = true; }
   catch (e) { if (storeOK) toast('這個瀏覽器無法儲存進度（可能是無痕模式）'); storeOK = false; }
 }
 
@@ -430,20 +480,23 @@ const MODES = [
 const MAIN_MODES = ['e2c', 'c2e', 'cloze'];
 // 4 之後是題組型，各有自己的頁面，順序和學測考卷一樣：
 // 4 綜合測驗（#cloze）、5 文意選填（#bank）、6 篇章結構（#struct）、7 閱讀測驗（#read）、8 混合題（#mixed）、9 中譯英（#trans）
+// 10 是 300 字衝刺（#sprint）：考前衝刺的單字，自己一套紀錄；點進去分中選英、英選中、字卡三個子頁（#sp-c2e、#sp-e2c、#sp-card）
 const CZ_MODE = { name: '綜合測驗', desc: '每回 2 篇短文、每篇 5 格，附詳解與中譯' };
 const BK_MODE = { name: '文意選填', desc: '每回 10 格配 10 個選項，附解析與中譯' };
 const PS_MODE = { name: '篇章結構', desc: '每回 4 格配 5 個句子，附解析與中譯' };
 const RD_MODE = { name: '閱讀測驗', desc: '每回 3 篇文章、每篇 4 題，附詳解與中譯' };
 const MX_MODE = { name: '混合題', desc: '每回 1 個題組：填充、多選、簡答，附解析' };
 const TR_MODE = { name: '中譯英', desc: '看中文寫出英文句子，附參考解答' };
+const SP_MODE = { name: '300 字衝刺', desc: `${SP.length} 組共 ${SP_N} 字：中選英、英選中、字卡` };
 const SETS = [
-  { id: 'cloze', m: CZ_MODE, n: CZ.length, next: 'czNext' }, { id: 'bank', m: BK_MODE, n: BK.length, next: 'bkNext' },
-  { id: 'struct', m: PS_MODE, n: PS.length, next: 'psNext' }, { id: 'read', m: RD_MODE, n: RD.length, next: 'rdNext' },
-  { id: 'mixed', m: MX_MODE, n: MX.length, next: 'mxNext' }, { id: 'trans', m: TR_MODE, n: TR.length, next: 'trNext' },
+  { id: 'cloze', m: CZ_MODE, n: PN.C, next: 'czNext' }, { id: 'bank', m: BK_MODE, n: PN.B, next: 'bkNext' },
+  { id: 'struct', m: PS_MODE, n: PN.PS, next: 'psNext' }, { id: 'read', m: RD_MODE, n: PN.R, next: 'rdNext' },
+  { id: 'mixed', m: MX_MODE, n: PN.MX, next: 'mxNext' }, { id: 'trans', m: TR_MODE, n: TR.length, next: 'trNext' },
+  { id: 'sprint', m: SP_MODE, n: SP.length, next: 'spNext' },
 ].filter(x => x.n);
 const MODE_NO = {};
 SETS.forEach((x, i) => { MODE_NO[x.id] = MAIN_MODES.length + 1 + i; });
-const MAIN_N = '三四五六七八九'[SETS.length];
+const MAIN_N = '三四五六七八九十'[SETS.length];
 const modeName = m => (MODES.find(x => x.id === m) || {}).name || '練習';
 function hasType(t, w) {
   if (t === 'cloze') return ORIG.has(w.i);
@@ -545,9 +598,27 @@ function ask(msg, yes = '確定', no = '取消') {
     setTimeout(() => $('#dlgNo').focus(), 30);
   });
 }
-function openSheet(html) { $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; $('.sheet').scrollTop = 0; layerPush(); }
+let sheetFrom = null, sheetOV = null;
+function openSheet(html) {
+  if ($('#sheet').hidden) { sheetFrom = document.activeElement; sheetOV = OV; }
+  $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; $('.sheet').scrollTop = 0; layerPush();
+  const t = $('#sheetTitle') || $('.sheet'); t.tabIndex = -1; t.focus({ preventScroll: true });
+}
 let sheetClose = null;
-function closeSheet() { $('#sheet').hidden = true; const f = sheetClose; sheetClose = null; if (f) f(); }
+// 面板和對話框開著時，Tab／Shift+Tab 只在裡面繞，不會跑到後面看不到的頁面
+function trapTab(e, box) {
+  const f = $$('a[href],button,input,select,textarea,[tabindex]:not([tabindex="-1"])', box).filter(x => !x.disabled && x.getClientRects().length);
+  const i = f.indexOf(document.activeElement);
+  if (!f.length || (e.shiftKey ? i <= 0 : i === f.length - 1 || !box.contains(document.activeElement))) { e.preventDefault(); if (f.length) f[e.shiftKey ? f.length - 1 : 0].focus(); }
+}
+function closeSheet() {
+  $('#sheet').hidden = true; const f = sheetClose; sheetClose = null; if (f) f();
+  // 關掉後還在同一層（沒有接著開練習畫面、沒有換頁）才把焦點還給原本的按鈕
+  const b = sheetFrom, ov = sheetOV; sheetFrom = null;
+  setTimeout(() => { if (b && b.isConnected && $('#sheet').hidden && OV === ov) b.focus({ preventScroll: true }); }, 0);
+}
+// 答題結果念給螢幕閱讀器聽（畫面上的回饋區不會自動被念出來）
+function srSay(t) { const r = $('#srLive'); if (!r || !t) return; r.textContent = ''; setTimeout(() => { r.textContent = t; }, 60); }
 const sayBtn = (text, cls = 'say') => S.set.sound && TTS.ok ? `<button class="${cls}" type="button" data-act="say" data-text="${esc(text)}" aria-label="念出 ${esc(text)}">${ICON.speak}</button>` : '';
 const starBtn = w => `<button class="icon-btn ${isFav(w) ? 'on' : ''}" type="button" data-act="star" data-wi="${w.i}" aria-pressed="${isFav(w)}" aria-label="收藏 ${esc(w.w)}">${ICON.star}</button>`;
 function mbar(L) {
@@ -604,7 +675,7 @@ function vHome() {
   const bakCard = bk ? `<section class="bak" aria-label="備份提醒"><div><b>備份一下紀錄</b><p>${bk.ago ? `距離上次備份已經 ${bk.ago} 天。` : `已經累積 ${bk.days} 天的練習紀錄，還沒有備份過。`}紀錄只存在這個瀏覽器，清除瀏覽資料或換手機就會不見。</p></div><div class="bak-btns"><button class="btn small ghost" type="button" data-act="bakLater">之後再說</button><button class="btn small primary" type="button" data-act="${canFile ? 'exportFile' : 'exportCode'}">${canFile ? '下載備份檔' : '複製備份碼'}</button></div></section>` : '';
   const resume = ss && ss.i < ss.qs.length ? `<div class="resume"><p>上次的「${esc(ss.title)}」做到第 ${ss.i + 1} / ${ss.qs.length} 題</p><div class="btn-row" style="flex:none"><button class="btn small ghost" type="button" data-act="dropResume">不用了</button><button class="btn small primary" type="button" data-act="resume">繼續</button></div></div>` : '';
   const exRun = exRunning();
-  const exBan = exRun ? `<div class="resume"><p>模擬考${exRun.name}作答中・剩 ${Math.ceil(exLeft(S.ex[exRun.no]) / 60)} 分鐘</p><div class="btn-row" style="flex:none"><button class="btn small primary" type="button" data-act="exOpen" data-no="${exRun.no}">繼續作答</button></div></div>` : '';
+  const exBan = exRun ? `<div class="resume"><p>${exRun.g.run}${exRun.name}作答中・剩 ${Math.ceil(exLeft(S.ex[exRun.no]) / 60)} 分鐘</p><div class="btn-row" style="flex:none"><button class="btn small primary" type="button" data-act="exOpen" data-no="${exRun.no}">繼續作答</button></div></div>` : '';
   return `
   <header class="top">
     <div><p class="eyebrow">學測英文復興計劃</p><h1>今天練什麼？</h1></div>
@@ -624,7 +695,7 @@ function vHome() {
     <button class="big ${due.length ? '' : 'primary'}" type="button" data-act="learn"><b>學新字</b><span>${fresh0.length ? `從第 ${fresh0[0].g} 組接著學 ${Math.min(S.set.newN, fresh0.length)} 個` : '1800 字都學過了'}</span></button>
   </section>
   ${bakCard}
-  ${EXM.length ? `<button class="ex-home" type="button" data-act="go" data-to="exam"><span class="ex-ico">${ICON.exam}</span><span class="ex-home-t"><b>模擬考區</b><span>${EXM.length} 回整份試卷・計時 100 分鐘</span>${exDoneN() ? `<span>已交卷 ${exDoneN()} / ${EXM.length} 回</span>` : ''}</span>${ICON.right}</button>` : ''}
+  ${EX_SETS.map(g => `<button class="ex-home" type="button" data-act="go" data-to="${g.route}"><span class="ex-ico">${ICON.exam}</span><span class="ex-home-t"><b>${g.title}</b><span>${g.line(g.list.length)}</span>${exDoneN(g.list) ? `<span>已交卷 ${exDoneN(g.list)} / ${g.list.length} 回</span>` : ''}</span>${ICON.right}</button>`).join('')}
   <section class="card">
     <div class="sec-h"><h2>${MAIN_N}種練習模式</h2><span class="muted num">${esc(rangeLabel(S.setup).split('：')[0])}・每次 ${S.setup.count} 題</span></div>
     <div class="modes3 home">${MAIN_MODES.map((id, k) => `<button class="mode main" type="button" data-act="quickMode" data-m="${id}"><span class="mnum">${k + 1}</span><b>${TYPES[id].name}</b><span>${TYPES[id].desc}</span></button>`).join('')}${SETS.map(x => `<button class="mode main" type="button" data-act="${x.next}"><span class="mnum">${MODE_NO[x.id]}</span><b>${x.m.name}</b><span>${x.m.desc}</span></button>`).join('')}</div>
@@ -650,6 +721,7 @@ function setNote(id) {
     : id === 'bank' ? `已做 ${n('bk')} / ${BK.length} 回・點了看全部題目`
     : id === 'struct' ? `已做 ${n('ps')} / ${PS.length} 回・點了看全部題目`
     : id === 'mixed' ? `已做 ${n('mx')} / ${MX.length} 回・點了看全部題目`
+    : id === 'sprint' ? `中選英 ${spDoneN('c2e')}・英選中 ${spDoneN('e2c')}・字卡 ${spDoneN('card')} / ${SP.length} 組`
     : `已練 ${trDoneN()} / ${TR.length} 組・點了看全部題目`;
 }
 function vPractice() {
@@ -661,7 +733,7 @@ function vPractice() {
   const n = isMock ? Math.min(st.mockN, avail) : st.mode === 'past' ? Math.min(st.count, avail) : Math.min(st.count, avail);
   return `
   <header class="top"><div><p class="eyebrow">自訂練習</p><h1>選題型和範圍</h1></div></header>
-  ${EXM.length ? exEntryHTML() : ''}
+  ${EX_SETS.map(exEntryHTML).join('')}
   <section class="opt-group"><span class="opt-label">${MAIN_N}種主要模式</span>
     <div class="modes3">${MODES.filter(m => MAIN_MODES.includes(m.id)).map((m, k) => modeBtn(m, cnt(m.id), st.mode, k + 1)).join('')}${SETS.map(x => `<button class="mode main" type="button" data-act="go" data-to="${x.id}"><span class="mnum">${MODE_NO[x.id]}</span><b>${x.m.name}</b><span>${x.m.desc}</span><em>${setNote(x.id)}</em></button>`).join('')}</div>
   </section>
@@ -814,7 +886,7 @@ function vMe() {
     ${row('答對自動下一題', '答對後 1 秒自動換題', sw('autoNext', '答對自動下一題'))}
     ${row('綜合練習加入拼寫題', '混入拼字和搭配詞填空', sw('mixTyping', '綜合練習加入拼寫題'))}
     ${row('字卡先看中文', '正面顯示中文，翻面看英文', sw('zhFirst', '字卡先看中文'))}
-    ${ENV !== 'artifact' ? row('外觀', '', sel('theme', [['auto', '跟隨系統'], ['light', '淺色'], ['dark', '深色']])) : ''}
+    ${ENV !== 'artifact' ? row('外觀', '', sel('theme', [['light', '淺色'], ['dark', '深色'], ['auto', '跟隨系統']])) : ''}
     ${row('字體大小', '', sel('fs', [['m', '標準'], ['l', '大'], ['xl', '特大']]))}
     ${row('學測日期', '首頁倒數用', `<input type="date" data-set="exam" id="set-exam" value="${esc(S.set.exam)}">`)}
   </div></section>
@@ -833,7 +905,8 @@ function vMe() {
     ${RD.length ? `<p>閱讀測驗：本站自編 ${RD.length} 回、${RD_N} 篇文章，題目、詳解與中譯皆由本站撰寫。</p>` : ''}
     ${MX.length ? `<p>混合題：本站自編 ${MX.length} 回，題組形式參考 111–115 學年度學測，文章、題目、解析與中譯皆由本站撰寫。</p>` : ''}
     ${TR.length ? '<p>中譯英：本站自編 50 組、100 句，參考解答由本站撰寫；評分方式依大考中心公布的學測英文非選擇題評分原則整理。</p>' : ''}
-    ${EXM.length ? `<p>模擬考：本站自編 ${EXM.length} 回整份試卷，題型、題數與配分依 115 學年度學測英文考科，題目、詳解、中譯與範文皆由本站撰寫；混合題、中譯英、作文的計分依大考中心公布的評分原則。</p>` : ''}
+    ${EXM.length ? `<p>模擬考：本站自編 ${EXM.length} 回整份試卷，題型、題數與配分依 115 學年度學測英文考科，題目、詳解、中譯與範文皆由本站撰寫；混合題、中譯英、作文的計分依大考中心公布的評分原則。${EX_SET_BY.exnews ? '其中「衝刺模擬考」的閱讀測驗取材自 2025–2026 年的新聞事件，文章由本站依公開報導撰寫。' : ''}</p>` : ''}
+    ${SP.length ? `<p>${SP_MODE.name}：本站整理 ${SP.length} 組 ${SP_N} 字，詞義、搭配與常見陷阱皆由本站撰寫；級別依大考中心高中英文參考詞彙表，「考過」依歷屆試題比對（8 年以前出過題的字）。</p>` : ''}
     <p>作答紀錄只存在你的裝置，不會上傳。只有按下「AI 批改」時，題目和你寫的答案才會送到你選的 ChatGPT 或 Gemini；AI 給的分數是估計，只供參考。</p>
   </section>`;
 }
@@ -1064,7 +1137,7 @@ function czSubmit() {
   const c = p.q.filter((q, i) => ans[i] === q.a).length;
   S.cz.a[key] = ans.slice(); S.cz.d[key] = [today(), c];
   const rec = dayRec(); rec.q += p.q.length; rec.c += c;
-  save(); renderCz(true);
+  save(); renderCz(true); srSay(`這篇答對 ${c} / ${p.q.length} 題`);
 }
 function czRedo() { if (!CZS) return; const { key } = czCur(); delete S.cz.a[key]; delete S.cz.d[key]; save(); TTS.stop(); renderCz(true); }
 function czGo(d) {
@@ -1151,7 +1224,7 @@ function rdSubmit() {
   const c = p.q.filter((q, i) => ans[i] === q.a).length;
   S.rd.a[key] = ans.slice(); S.rd.d[key] = [today(), c];
   const rec = dayRec(); rec.q += p.q.length; rec.c += c;
-  save(); renderRd(false);
+  save(); renderRd(false); srSay(`這篇答對 ${c} / ${p.q.length} 題`);
   setTimeout(() => { const el = $('#rdq0'); if (el) el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, 40);
 }
 function rdRedo() { if (!RDS) return; const { key } = rdCur(); delete S.rd.a[key]; delete S.rd.d[key]; save(); TTS.stop(); renderRd(true); }
@@ -1167,10 +1240,10 @@ function rdGo(d) {
 // 兩種題型的作答方式相同：點文章裡的空格，從選項裡挑一個；每個選項只能用在一格。
 // S.bk.a[回] = 10 格各選了第幾個選項（0–9，沒填 -1），S.bk.d[回] = [對答案那天, 答對格數]；S.ps 一樣（4 格、選項 0–4）
 const PK = {
-  bank: { kind: 'bank', mode: BK_MODE, list: BK, by: BK_BY, key: 'bk', n: 10, L: 'ABCDEFGHIJ',
+  bank: { kind: 'bank', mode: BK_MODE, get list() { return BK; }, get by() { return BK_BY; }, key: 'bk', n: 10, L: 'ABCDEFGHIJ',
     intro: '照學測文意選填的形式，每回 1 篇文章、10 個空格配 10 個選項，每個選項只用一次，每題 1 分。對答案之後，每一格都有詞性和解析，並附全文中譯。',
     ins: '從 (A) 到 (J) 選出最適當的字詞填進空格，每個選項只用一次。點文章裡的空格選答案。' },
-  struct: { kind: 'struct', mode: PS_MODE, list: PS, by: PS_BY, key: 'ps', n: 4, L: 'ABCDE',
+  struct: { kind: 'struct', mode: PS_MODE, get list() { return PS; }, get by() { return PS_BY; }, key: 'ps', n: 4, L: 'ABCDE',
     intro: '照 115 學年度學測篇章結構的形式，每回 1 篇文章、4 個空格配 5 個句子，其中 1 個句子用不到，每題 2 分。對答案之後，每一格都有解析，也會說明多出來的句子為什麼放不進去，並附全文中譯。',
     ins: '從 (A) 到 (E) 選出最適當的句子填進空格，其中 1 個句子用不到。點文章裡的空格選答案。' },
 };
@@ -1281,7 +1354,7 @@ function pkSubmit() {
   const n = ans.filter((x, i) => x === key[i]).length;
   st.a[r.no] = ans.slice(); st.d[r.no] = [today(), n];
   const rec = dayRec(); rec.q += c.n; rec.c += n;
-  save(); renderPk(true);
+  save(); renderPk(true); srSay(`這回答對 ${n} / ${c.n} 格`);
 }
 function pkRedo() { if (!PKS) return; const { r, st } = pkCur(); delete st.a[r.no]; delete st.d[r.no]; save(); renderPk(true); }
 function pkGo(d) {
@@ -1393,7 +1466,7 @@ async function mxSubmit() {
   const g = mxGrade(r, a);
   S.mx.a[r.no] = a; S.mx.d[r.no] = [today(), g.n, 0];
   const rec = dayRec(); rec.q += 4; rec.c += g.n;
-  save(); renderMx(true);
+  save(); renderMx(true); srSay(`這回答對 ${g.n} / 4 題`);
 }
 // 簡答題和參考答案不完全一樣時，讓學生自己判定；只在對答案當天同步調整當天的答對數
 function mxSelf() {
@@ -1410,6 +1483,177 @@ function mxGo(d) {
   const i = MX.findIndex(x => x.no === MXS.no) + d;
   if (i < 0 || i >= MX.length) return;
   trFlush(); MXS = { no: MX[i].no }; renderMx(true);
+}
+
+/* ================= 300 字衝刺 ================= */
+// 考前衝刺的 300 個字，打亂分成 10 組。點進來是三個子頁：中選英（#sp-c2e）、英選中（#sp-e2c）、字卡（#sp-card），點某一組就開始。
+// 兩種測驗都是一個字一題，考黃底那一列（一字多義的字容易被忽略的用法；一列的字就考那一列）。
+// 和 1800 字的間隔複習、錯題本分開記：S.sp.c／S.sp.e[組] = 中選英／英選中最近一次整組測驗 [那天, 答對, 題數]；S.sp.f[組] = 這一組字卡看完那天；
+//   S.sp.x[字] = 答錯那天（之後在任一種測驗答對就拿掉）
+const SP_TAG = ['', '學測考過', '指考考過', '考過'];
+const SP_SUB = {
+  c2e: { k: 'c', name: '中選英', desc: '看中文意思和詞性，選出英文單字' },
+  e2c: { k: 'e', name: '英選中', desc: '看英文單字和詞性，選出中文意思' },
+  card: { k: 'f', name: '字卡', desc: '一張一個字，翻面看每個詞性的詞義和搭配' },
+};
+const SP_SUBS = ['c2e', 'e2c', 'card'];
+const spDoneN = t => Object.keys(S.sp[SP_SUB[t].k]).length;
+const spWrongWs = () => Object.keys(S.sp.x).map(w => SP_W.get(w)).filter(Boolean);
+function spNext(t) { const d = S.sp[SP_SUB[t].k]; return (SP.find(g => !d[g.no]) || SP[0]).no; }
+const spMark = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+function vSprint() {
+  const wr = spWrongWs(), old = SP.reduce((n, g) => n + g.w.filter(x => x.tag).length, 0);
+  return `<div><a class="back" href="#practice">${ICON.left}練習</a>
+  <header class="top"><div><p class="eyebrow">第 ${MODE_NO.sprint} 種模式・${SP.length} 組 ${SP_N} 字</p><h1>${SP_MODE.name}</h1></div></header></div>
+  <section class="card tr-intro"><p>考前最後衝刺的 ${SP_N} 個字：照明年會不會進學測詞彙題選項（答案或誘答）的機率挑，以沒出過題的字為主${old ? `，出過題的只收最有可能再出的 ${old} 個` : ''}；近 7 年學測、指考考過的字不收。打亂分成 ${SP.length} 組，每組 ${SP[0].w.length} 字。</p></section>
+  <div class="modes3">${SP_SUBS.map(t => `<button class="mode" type="button" data-act="go" data-to="sp-${t}"><b>${SP_SUB[t].name}</b><span>${SP_SUB[t].desc}</span><em>${t === 'card' ? '看完' : '已測'} ${spDoneN(t)} / ${SP.length} 組</em></button>`).join('')}</div>
+  ${wr.length ? `<section class="card tr-intro"><p>答錯、還沒再答對的字有 <b class="num">${wr.length}</b> 個，可以到中選英或英選中再測。</p></section>` : ''}`;
+}
+function vSpSub(t) {
+  const m = SP_SUB[t], d = S.sp[m.k], done = spDoneN(t), nn = spNext(t), wr = t === 'card' ? [] : spWrongWs(), per = SP[0].w.length;
+  return `<div><a class="back" href="#sprint">${ICON.left}${SP_MODE.name}</a>
+  <header class="top"><div><p class="eyebrow">${SP_MODE.name}・${SP.length} 組 ${SP_N} 字</p><h1>${m.name}</h1></div><div class="chip-count"><b>${done}</b><span>/ ${SP.length} 組${t === 'card' ? '看完' : '已測'}</span></div></header></div>
+  <section class="card tr-intro"><p>${m.desc}。${t === 'card' ? '點卡片翻面；黃底那一列是最值得先背的用法。' : `每組 ${per} 題，一個字一題；有兩個以上詞性的字，考黃底那一列（容易被忽略的用法）。`}</p>
+    <div class="btn-row"><button class="btn primary" type="button" data-act="spOpen" data-t="${t}" data-no="${nn}">${done ? `${done === SP.length ? '再一輪' : '繼續'}：第 ${nn} 組` : '從第 1 組開始'}</button></div></section>
+  ${wr.length ? `<section class="card tr-intro"><p>答錯、還沒再答對的字有 <b class="num">${wr.length}</b> 個。</p><div class="btn-row"><button class="btn" type="button" data-act="spWrong" data-t="${t}">用${m.name}再測這 ${wr.length} 個字</button></div></section>` : ''}
+  <section class="sec-block"><h2>${SP.length} 組<span>每組 ${per} 字，打亂排列</span></h2>
+    <div class="clist">${SP.map(g => { const v = d[g.no];
+      return `<button class="crow" type="button" data-act="spOpen" data-t="${t}" data-no="${g.no}"><span class="no">${g.no}</span><span class="t"><b>第 ${g.no} 組</b><small>${g.w.slice(0, 4).map(x => esc(x.w)).join('、')}…</small></span><span class="pc">${v ? `<span class="tr-done">${t === 'card' ? '看完' : `${v[1]} / ${v[2]}`}</span>` : ''}</span></button>`; }).join('')}</div></section>`;
+}
+function spCard(x) {
+  return `<section class="sp-w"><div class="sp-h"><b class="sp-hw">${esc(x.w)}</b>${sayBtn(x.w, 'icon-btn')}<span class="sp-pills"><span class="sp-lv">Level ${x.lv}</span>${x.tag ? `<span class="sp-tag">${SP_TAG[x.tag]}</span>` : ''}${S.sp.x[x.w] ? '<span class="sp-miss">答錯過</span>' : ''}</span></div>
+    ${x.s.map(r => `<div class="sp-r${r.y ? ' y' : ''}"><span class="sp-pos">${esc(r.p)}</span><div><p class="sp-zh">${esc(r.zh)}</p><p class="sp-k">${spMark(r.k)}</p></div></div>`).join('')}
+    ${x.t.length ? `<div class="sp-tl"><b>常見陷阱</b>${x.t.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : ''}</section>`;
+}
+
+let SPS = null;
+// t：c2e／e2c 直接開始這一組的測驗；card 開這一組的字卡
+function openSprint(t, no) {
+  const g = SP_BY.get(+no) || SP[0];
+  if (!g || !SP_SUB[t]) return;
+  if (t !== 'card') { spStart(g.w, `第 ${g.no} 組・${SP_SUB[t].name}`, g.no, t, true); return; }
+  SPS = { t, no: g.no, v: 'card', i: 0, flip: false, seen: new Set() };
+  if (OV !== 'sprint') openOverlay('sprint');
+  renderSp();
+}
+function renderSp() {
+  if (!SPS) return;
+  if (SPS.v === 'quiz') renderSpQ(); else if (SPS.v === 'card') renderSpCard(); else renderSpEnd();
+  $('#quiz').scrollTop = 0;
+}
+// 這一列的詞義能不能拿來出題：只是標示（（搭配）（片語）（句型）（辨析）（客套））或以英文開頭（副詞列的「temporarily 暫時地」）的不行
+const spPlain = r => !/^（(搭配|片語|句型|辨析|客套)/.test(r.zh) && !/^[A-Za-z]/.test(r.zh);
+const spRow = x => { const y = x.s.find(r => r.y) || x.s[0]; return spPlain(y) ? y : x.s.find(spPlain); };
+// 兩個詞義會不會被當成同一個意思：有相同的兩字詞，或一邊有只有一個字的詞義（「刺」「銅」）出現在另一邊
+const spOne = zh => zh.replace(/（[^）]*）|\([^)]*\)/g, '').split(/[；;，,、]/).map(s => s.replace(/[的地得之]/g, '').trim()).filter(s => s.length === 1);
+function spClash(a, b) {
+  const B = zhBigrams(b);
+  for (const g of zhBigrams(a)) if (B.has(g)) return true;
+  return spOne(a).some(c => b.includes(c)) || spOne(b).some(c => a.includes(c));
+}
+function spMakeQ(x, t) {
+  const r = spRow(x), ri = x.s.indexOf(r), all = shuffle([...SP_W.values()]);
+  if (t === 'c2e') {
+    // 中選英：選項是有同一個詞性的其他字（先找同一組的）；任何一列的詞義和題目相近的字不用，免得兩個選項都對
+    const ok = o => o !== x && !x.n.has(o.w) && !o.s.some(q => spClash(q.zh, r.zh)), same = o => o.s.some(q => q.p === r.p);
+    const pool = [...shuffle(SP_BY.get(x.g).w.filter(o => ok(o) && same(o))), ...all.filter(o => o.g !== x.g && ok(o) && same(o)), ...all.filter(o => ok(o) && !same(o))];
+    return { t, w: x.w, r: ri, opts: shuffle([{ t: x.w, ok: 1 }, ...pool.slice(0, 3).map(o => ({ t: o.w, ok: 0 }))]) };
+  }
+  // 英選中：干擾選項是其他字同詞性那一列的中文；和這個字任何一列的詞義（不只考的那一列）或其他選項相近的不用
+  const used = x.s.map(q => q.zh), zs = [];
+  const fill = pred => {
+    for (const o of all) {
+      if (zs.length >= 3) return;
+      if (o === x || x.n.has(o.w)) continue;   // 意思相近的字（build.py 的 SP_NEAR）不當錯誤選項
+      const q = shuffle(o.s.filter(q => pred(q) && spPlain(q)))[0];
+      if (q && !used.some(z => spClash(z, q.zh))) { zs.push(q.zh); used.push(q.zh); }
+    }
+  };
+  fill(q => q.p === r.p);
+  fill(() => true);   // 同詞性的不夠（副詞、代名詞列很少）：用其他詞性的補滿
+  return { t, w: x.w, r: ri, opts: shuffle([{ t: r.zh, ok: 1 }, ...zs.map(z => ({ t: z, ok: 0 }))]) };
+}
+// rec：整組測驗才記這一組的成績；「答錯的字再測」不記
+function spStart(words, title, no, t, rec) {
+  words = words.filter(Boolean);
+  if (!words.length) { toast('目前沒有答錯的字'); return; }
+  SPS = { no, t, v: 'quiz', title, rec: !!rec, qs: shuffle(words).map(x => spMakeQ(x, t)), i: 0, c: 0, a: null, wrong: [] };
+  if (OV !== 'sprint') openOverlay('sprint');
+  renderSp();
+}
+function renderSpQ() {
+  const q = SPS.qs[SPS.i], x = SP_W.get(q.w), r = x.s[q.r], a = SPS.a, n = SPS.qs.length;
+  $('#qmode').textContent = SPS.title;
+  $('#qprog').textContent = `${SPS.i + 1} / ${n}`;
+  $('#qscore').innerHTML = `<span class="ok">✓ ${SPS.c}</span>　<span class="no">✗ ${SPS.i + (a ? 1 : 0) - SPS.c}</span>`;
+  $('#qfill').style.width = `${(SPS.i + (a ? 1 : 0)) / n * 100}%`;
+  let h = q.t === 'c2e'
+    ? `<div class="prompt"><p class="kicker">選出正確的英文單字</p><div class="zhq">${esc(r.zh)}</div><p class="pos">${esc(r.p)}</p></div>`
+    : `<div class="prompt"><p class="kicker">選出正確的中文意思</p><div class="hw">${esc(x.w)}${sayBtn(x.w)}</div><p class="pos">${esc(r.p)}</p></div>`;
+  h += `<div class="opts" role="group" aria-label="選項">${q.opts.map((o, j) => `<button class="opt${q.t === 'c2e' ? ' en' : ''}${a ? (o.ok ? ' ok' : a.j === j ? ' no' : ' dim') : ''}" type="button" data-act="spPick" data-j="${j}" ${a ? 'disabled' : ''}><span class="key">${'ABCD'[j]}</span><span class="t">${esc(o.t)}</span></button>`).join('')}</div>`;
+  if (a) h += `<div class="fb ${a.ok ? 'ok' : 'no'}" id="spfb"><div class="fb-h"><b>${a.ok ? '答對了' : '答錯了'}</b></div>${spCard(x)}<div class="fb-actions"><button class="btn primary" type="button" data-act="spNextQ" id="nextBtn">${SPS.i + 1 >= n ? '看結果' : '下一題'}</button></div></div>`;
+  $('#qbody').innerHTML = h;
+}
+function spPick(j) {
+  if (OV !== 'sprint' || !SPS || SPS.v !== 'quiz' || SPS.a) return;
+  const q = SPS.qs[SPS.i]; if (!q.opts[j]) return;
+  const ok = !!q.opts[j].ok;
+  SPS.a = { j, ok };
+  if (ok) { SPS.c++; delete S.sp.x[q.w]; } else { SPS.wrong.push(q.w); S.sp.x[q.w] = today(); }
+  const rec = dayRec(); rec.q++; if (ok) rec.c++;
+  save(); renderSpQ(); srSay(ok ? '答對了' : `答錯了，正確答案 ${q.w}`);
+  if (S.set.autoSay) TTS.say(q.w);
+  setTimeout(() => { const f = $('#spfb'); if (f) f.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); const b = $('#nextBtn'); if (b) b.focus({ preventScroll: true }); }, 40);
+}
+function spNextQ() {
+  if (OV !== 'sprint' || !SPS || SPS.v !== 'quiz' || !SPS.a) return;
+  TTS.stop();
+  if (SPS.i + 1 >= SPS.qs.length) {
+    if (SPS.rec && SP_BY.has(SPS.no)) { S.sp[SP_SUB[SPS.t].k][SPS.no] = [today(), SPS.c, SPS.qs.length]; save(); }
+    SPS.v = 'done';
+  } else { SPS.i++; SPS.a = null; }
+  renderSp();
+}
+function renderSpEnd() {
+  const n = SPS.qs.length, ws = SPS.wrong.map(w => SP_W.get(w)), g = SP_BY.get(SPS.no), more = g && SP.indexOf(g) < SP.length - 1;
+  $('#qmode').textContent = SPS.title; $('#qprog').textContent = '完成'; $('#qscore').innerHTML = ''; $('#qfill').style.width = '100%';
+  $('#qbody').innerHTML = `<div class="summary"><p class="kicker">${esc(SPS.title)}・${n} 題</p><div class="score-big">${SPS.c}<small> / ${n}</small></div><p class="muted">正確率 ${Math.round(SPS.c / n * 100)}%</p></div>
+    ${ws.length ? `<div class="sec-h"><h2>這次答錯的字</h2><span class="muted">之後答對就會拿掉</span></div>${ws.map(spCard).join('')}` : '<p class="empty">全部答對。</p>'}
+    <div class="btn-row">${ws.length ? `<button class="btn primary" type="button" data-act="spRetry">再測答錯的 ${ws.length} 個字</button>` : ''}${g ? '<button class="btn" type="button" data-act="spQuiz">這一組再測一次</button>' : ''}</div>
+    <div class="btn-row">${g ? `<button class="btn" type="button" data-act="spOpen" data-t="card" data-no="${g.no}">看這一組的字卡</button>` : ''}${more ? `<button class="btn${ws.length ? '' : ' primary'}" type="button" data-act="spGo" data-d="1">下一組</button>` : ''}<button class="btn" type="button" data-act="spList">全部組別</button></div>`;
+}
+function renderSpCard() {
+  const g = SP_BY.get(SPS.no), n = g.w.length, more = SP.indexOf(g) < SP.length - 1;
+  $('#qmode').textContent = `第 ${g.no} 組・字卡`; $('#qscore').innerHTML = '';
+  if (SPS.i >= n) {
+    $('#qprog').textContent = '完成'; $('#qfill').style.width = '100%';
+    $('#qbody').innerHTML = `<div class="summary"><p class="kicker">第 ${g.no} 組・字卡</p><div class="score-big">${n}<small> 張</small></div><p class="muted">這一組看完了，用測驗確認記住了沒有。</p></div>
+      <div class="btn-row"><button class="btn primary" type="button" data-act="spOpen" data-t="c2e" data-no="${g.no}">中選英測這一組</button><button class="btn primary" type="button" data-act="spOpen" data-t="e2c" data-no="${g.no}">英選中測這一組</button></div>
+      <div class="btn-row"><button class="btn" type="button" data-act="spOpen" data-t="card" data-no="${g.no}">從頭再看一次</button>${more ? '<button class="btn" type="button" data-act="spGo" data-d="1">下一組字卡</button>' : ''}<button class="btn" type="button" data-act="spList">全部組別</button></div>`;
+    return;
+  }
+  const x = g.w[SPS.i];
+  $('#qprog').textContent = `${SPS.i + 1} / ${n}`;
+  $('#qfill').style.width = `${SPS.i / n * 100}%`;
+  $('#qbody').innerHTML = `${SPS.flip ? spCard(x) : `<div class="fcard" data-act="spFlip" role="button" tabindex="0" aria-label="翻面"><div class="hw">${esc(x.w)}</div><p class="pos">${esc(x.s.map(r => r.p).join(' '))}</p>${sayBtn(x.w)}<span class="hint">點一下翻面</span></div>`}
+    <div class="fnav"><button class="btn small ghost" type="button" data-act="spCardGo" data-d="-1" ${SPS.i ? '' : 'disabled'}>${ICON.left}上一張</button>${SPS.flip ? '<button class="btn small ghost" type="button" data-act="spFlip">看正面</button>' : ''}<button class="btn small ghost" type="button" data-act="spCardGo" data-d="1">${SPS.i + 1 < n ? '下一張' : '看完了'}${ICON.right}</button></div>`;
+  if (!SPS.flip && S.set.autoSay) TTS.say(x.w);
+}
+function spFlip() {
+  if (OV !== 'sprint' || !SPS || SPS.v !== 'card' || SPS.i >= SP_BY.get(SPS.no).w.length) return;
+  TTS.stop();
+  SPS.flip = !SPS.flip;
+  if (SPS.flip && !SPS.seen.has(SPS.i)) { SPS.seen.add(SPS.i); dayRec().f++; save(); }   // 首頁「看了幾張字卡」也算進去
+  renderSp();
+}
+function spCardGo(d) {
+  if (OV !== 'sprint' || !SPS || SPS.v !== 'card') return;
+  const n = SP_BY.get(SPS.no).w.length, i = SPS.i + d;
+  if (i < 0 || i > n) return;
+  TTS.stop();
+  SPS.i = i; SPS.flip = false;
+  if (i === n) { S.sp.f[SPS.no] = today(); save(); }
+  renderSp();
 }
 
 /* ================= 模擬考 ================= */
@@ -1435,7 +1679,7 @@ const exParas = s => String(s || '').split(/\n+/).filter(x => x.trim()).length;
 const exWcText = s => exWords(s) ? `約 ${exWords(s)} 個單詞・${exParas(s)} 段` : '還沒打字';
 const exLeft = r => Math.max(0, EX_LIMIT - Math.floor((Date.now() - r.t0) / 1000));
 const exUsed = r => Math.max(0, Math.round((r.t1 - r.t0) / 1000));
-const exDoneN = () => EXM.filter(e => S.ex[e.no] && S.ex[e.no].t1).length;
+const exDoneN = (list = EXM) => list.filter(e => S.ex[e.no] && S.ex[e.no].t1).length;
 const exRunning = () => EXM.find(e => S.ex[e.no] && !S.ex[e.no].t1);
 const exAnsN = r => r.a.filter(x => x >= 0).length + [r.m.f[0], r.m.f[1], r.m.m, r.m.s].filter(x => mxNorm(x)).length;
 
@@ -1491,19 +1735,19 @@ function exSweep() {
     const r = S.ex[k];
     if (r.t1 || Date.now() - r.t0 < EX_LIMIT * 1000 || (OV === 'exam' && EXS && EXS.no === +k)) continue;
     exFinish(+k, true);
-    toast(`${EXM_BY.get(+k).name}模擬考時間到，已自動交卷`);
+    toast(`${EXM_BY.get(+k).label}模擬考時間到，已自動交卷`);
   }
 }
 
 // ---------- 入口與列表 ----------
-function exEntryHTML() {
-  const run = exRunning();
-  return `<section class="ex-entry" aria-labelledby="exEntryT">
-    <div class="ex-entry-h"><span class="ex-ico">${ICON.exam}</span><div><h2 id="exEntryT">模擬考區</h2><p>${run ? `${run.name}作答中・剩 ${Math.ceil(exLeft(S.ex[run.no]) / 60)} 分鐘` : `已交卷 ${exDoneN()} / ${EXM.length} 回`}</p></div></div>
-    <p>${EXM.length} 回整份試卷，題型與配分和學測相同，一次作答 100 分鐘。</p>
-    <div class="ex-pills"><span>計時 100 分鐘</span><span>交卷才對答案</span><span>題目不和練習區共用</span></div>
-    ${run ? `<div class="btn-row"><button class="btn primary" type="button" data-act="exOpen" data-no="${run.no}">繼續作答：${run.name}${ICON.right}</button><a class="btn" href="#exam">看全部 ${EXM.length} 回</a></div>`
-      : `<button class="btn primary" type="button" data-act="go" data-to="exam">進入模擬考區${ICON.right}</button>`}
+function exEntryHTML(g) {
+  const run = exRunning(), mine = run && run.g === g ? run : null, n = g.list.length;
+  return `<section class="ex-entry" aria-labelledby="exEntryT${g.id}">
+    <div class="ex-entry-h"><span class="ex-ico">${ICON.exam}</span><div><h2 id="exEntryT${g.id}">${g.title}</h2><p>${mine ? `${mine.name}作答中・剩 ${Math.ceil(exLeft(S.ex[mine.no]) / 60)} 分鐘` : `已交卷 ${exDoneN(g.list)} / ${n} 回`}</p></div></div>
+    <p>${g.intro(n)}</p>
+    <div class="ex-pills">${g.pills.map(x => `<span>${x}</span>`).join('')}</div>
+    ${mine ? `<div class="btn-row"><button class="btn primary" type="button" data-act="exOpen" data-no="${mine.no}">繼續作答：${mine.name}${ICON.right}</button><a class="btn" href="#${g.route}">看全部 ${n} 回</a></div>`
+      : `<button class="btn primary" type="button" data-act="go" data-to="${g.route}">進入${g.title}${ICON.right}</button>`}
   </section>`;
 }
 function exRow(e, next) {
@@ -1516,33 +1760,36 @@ function exRow(e, next) {
     st = `${md(r.d)} 交卷・${r.au ? '時間到自動交卷' : `用時 ${Math.ceil(exUsed(r) / 60)} 分鐘`}`;
     right = `<span class="ex-scr"><b>${g.total != null ? `${fmtPt(g.total)} 分` : `${fmtPt(g.auto)} / 72`}</b>${g.total == null ? '<small>非選待自評</small>' : ''}</span>`;
   }
-  return `<button class="crow${next && !r ? ' ex-nx' : ''}" type="button" data-act="exOpen" data-no="${e.no}"><span class="no">${pad2(e.no)}</span><span class="t"><b>${e.name}</b><small>${st}</small></span><span class="pc">${right}</span></button>`;
+  return `<button class="crow${next && !r ? ' ex-nx' : ''}" type="button" data-act="exOpen" data-no="${e.no}"><span class="no">${pad2(e.idx)}</span><span class="t"><b>${e.name}</b><small>${st}</small></span><span class="pc">${right}</span></button>`;
 }
-function vExam() {
-  const run = exRunning(), nx = EXM.find(e => !S.ex[e.no]);
+function vExam(g) {
+  const run = exRunning(), nx = g.list.find(e => !S.ex[e.no]), n = g.list.length, news = g.id === 'news';
   return `<div><a class="back" href="#practice">${ICON.left}練習</a>
-  <header class="top"><div><p class="eyebrow">整份試卷・依學測題型與配分</p><h1>模擬考區</h1></div><div class="chip-count"><b>${exDoneN()}</b><span>/ ${EXM.length} 回已交卷</span></div></header></div>
-  ${run ? `<div class="resume"><p>${run.name}作答中・剩 ${Math.ceil(exLeft(S.ex[run.no]) / 60)} 分鐘</p><div class="btn-row" style="flex:none"><button class="btn small primary" type="button" data-act="exOpen" data-no="${run.no}">繼續作答</button></div></div>` : ''}
+  <header class="top"><div><p class="eyebrow">${g.eyebrow}</p><h1>${g.title}</h1></div><div class="chip-count"><b>${exDoneN(g.list)}</b><span>/ ${n} 回已交卷</span></div></header></div>
+  ${run ? `<div class="resume"><p>${run.g === g ? run.name : run.g.run + run.name}作答中・剩 ${Math.ceil(exLeft(S.ex[run.no]) / 60)} 分鐘</p><div class="btn-row" style="flex:none"><button class="btn small primary" type="button" data-act="exOpen" data-no="${run.no}">繼續作答</button></div></div>` : ''}
   <section class="card ex-about">
-    <h2>和平常練習不一樣的地方</h2>
-    <div class="ex-pt">${ICON.clock}<p><b>計時 100 分鐘</b>：按下開始就計時，中途不暫停，離開網頁時間照算；時間到自動交卷。</p></div>
+    <h2>${news ? '這幾回有什麼不一樣' : '和平常練習不一樣的地方'}</h2>
+    ${news ? `<div class="ex-pt">${ICON.star}<p><b>閱讀測驗是時事題材</b>：每回三篇文章，都取材自 2025–2026 年的新聞事件。</p></div>
+    <div class="ex-pt">${ICON.doc}<p><b>詞彙題避開近七年考過的字</b>：四個選項都不重複近七年學測、指考詞彙題出現過的字；其餘題目也都和模擬考區的 5 回不重複。</p></div>
+    <div class="ex-pt">${ICON.clock}<p><b>作答方式和模擬考區相同</b>：計時 100 分鐘、中途不暫停，整份寫完才對答案；中譯英和作文交卷後自評。</p></div>`
+    : `<div class="ex-pt">${ICON.clock}<p><b>計時 100 分鐘</b>：按下開始就計時，中途不暫停，離開網頁時間照算；時間到自動交卷。</p></div>
     <div class="ex-pt">${ICON.doc}<p><b>整份寫完才對答案</b>：作答時看不到對錯。不確定的題目可以先標記，交卷前在總覽檢查。</p></div>
-    <div class="ex-pt">${ICON.pen}<p><b>非選擇題自己對</b>：中譯英和作文可以打字，也可以寫在紙上；交卷後對照參考答案和大考中心的評分原則自評。</p></div>
+    <div class="ex-pt">${ICON.pen}<p><b>非選擇題自己對</b>：中譯英和作文可以打字，也可以寫在紙上；交卷後對照參考答案和大考中心的評分原則自評。</p></div>`}
     <p class="ex-foot">配分：詞彙 10・綜合測驗 10・文意選填 10・篇章結構 8・閱讀測驗 24・混合題 10・中譯英 8・作文 20，共 100 分。這裡的題目不會出現在練習區。</p>
   </section>
-  <section class="sec-block"><h2>全部 ${EXM.length} 回<span>每回 100 分鐘・滿分 100 分</span></h2>
-    <div class="clist">${EXM.map(e => exRow(e, !run && e === nx)).join('')}</div></section>`;
+  <section class="sec-block"><h2>全部 ${n} 回<span>每回 100 分鐘・滿分 100 分</span></h2>
+    <div class="clist">${g.list.map(e => exRow(e, !run && e === nx)).join('')}</div></section>`;
 }
 function exStartSheet(no) {
   const e = EXM_BY.get(+no); if (!e) return;
   const run = exRunning();
   if (run && run.no !== e.no) {   // 一次只作答一回：另一回的計時還在跑，同時開兩回只會兩邊都寫不完
-    openSheet(`<h2 id="sheetTitle">${run.name}還在作答中</h2>
-      <p class="ex-sm">${run.name}的計時沒有停，還剩 ${Math.ceil(exLeft(S.ex[run.no]) / 60)} 分鐘。先把它寫完交卷（不想寫了可以在「總覽與交卷」裡放棄這次作答），再開始${e.name}。</p>
-      <div class="btn-row"><button class="btn" type="button" data-act="closeSheet">先不要</button><button class="btn primary" type="button" data-act="exOpen" data-no="${run.no}">繼續作答${run.name}</button></div>`);
+    openSheet(`<h2 id="sheetTitle">${run.label}還在作答中</h2>
+      <p class="ex-sm">${run.label}的計時沒有停，還剩 ${Math.ceil(exLeft(S.ex[run.no]) / 60)} 分鐘。先把它寫完交卷（不想寫了可以在「總覽與交卷」裡放棄這次作答），再開始${e.label}。</p>
+      <div class="btn-row"><button class="btn" type="button" data-act="closeSheet">先不要</button><button class="btn primary" type="button" data-act="exOpen" data-no="${run.no}">繼續作答${run.label}</button></div>`);
     return;
   }
-  openSheet(`<h2 id="sheetTitle">開始${e.name}？</h2>
+  openSheet(`<h2 id="sheetTitle">開始${e.label}？</h2>
     <div class="ex-clock"><b class="num">100:00</b><span>按下開始就計時。中途不暫停，離開網頁時間照算，時間到自動交卷。</span></div>
     <div class="ex-tiles"><div><b>46 題</b><span>選擇題 62 分</span></div><div><b>4 題</b><span>混合題 10 分</span></div><div><b>3 題</b><span>非選擇題 28 分</span></div></div>
     <p class="muted ex-sm">中譯英和作文可以打在格子裡，也可以寫在紙上，交卷後再對照參考答案自評。建議準備紙筆，找一段不會被打斷的時間。</p>
@@ -1621,7 +1868,7 @@ function renderEx(top) {
   const g = r.t1 ? exGrade(e, r) : null;
   if (EXS.view === 'all' && g) EXS.view = 'res';
   if (EXS.view === 'res' && !g) EXS.view = 'sec';
-  $('#qmode').textContent = `${e.name}・模擬考`;
+  $('#qmode').textContent = `${e.label}・模擬考`;
   $('#qbody').innerHTML = EXS.view === 'res' ? exResultHTML(e, r, g) : EXS.view === 'all' ? exOverviewHTML(e, r) : exSectionHTML(e, r, g);
   if (g) {
     $('#qprog').textContent = EXS.view === 'res' ? '成績' : EXS.sec === 'w' ? '非選擇題自評' : '詳解';
@@ -1960,20 +2207,20 @@ async function exSubmit() {
 async function exAbandon() {
   const c = exCur(); if (!c || c.r.t1) return;
   const no = EXS.no;
-  if (!await ask(`放棄這次作答？\n已經作答的內容會清掉，${c.e.name}回到還沒作答。`, '放棄', '繼續作答')) return;
+  if (!await ask(`放棄這次作答？\n已經作答的內容會清掉，${c.e.label}回到還沒作答。`, '放棄', '繼續作答')) return;
   if (!S.ex[no] || S.ex[no].t1) return;
-  delete S.ex[no]; save(); closeOverlay(); go('exam');
+  delete S.ex[no]; save(); closeOverlay(); go(c.e.g.route);
 }
 async function exRedo() {
   const c = exCur(); if (!c || !c.r.t1) return;
   const no = EXS.no;
-  if (!await ask(`重新作答${c.e.name}？\n這一回的作答、分數和自評都會清掉。`, '重新作答', '取消')) return;
-  delete S.ex[no]; save(); closeOverlay(); go('exam'); exStartSheet(no);
+  if (!await ask(`重新作答${c.e.label}？\n這一回的作答、分數和自評都會清掉。`, '重新作答', '取消')) return;
+  delete S.ex[no]; save(); closeOverlay(); go(c.e.g.route); exStartSheet(no);
 }
 function exCopy() {
   const c = exCur(); if (!c || !c.r.t1) return;
   const g = exGrade(c.e, c.r);
-  copyText(`學測英文復興計劃｜模擬考${c.e.name}：選擇＋混合題 ${fmtPt(g.auto)} / 72${g.total != null ? `，非選擇題自評 ${fmtPt(g.tr + g.es)} / 28，總分 ${fmtPt(g.total)} / 100` : ''}`, '已複製成績');
+  copyText(`學測英文復興計劃｜${c.e.g.run}${c.e.name}：選擇＋混合題 ${fmtPt(g.auto)} / 72${g.total != null ? `，非選擇題自評 ${fmtPt(g.tr + g.es)} / 28，總分 ${fmtPt(g.total)} / 100` : ''}`, '已複製成績');
 }
 // 交卷後的自評與自己改分數：改完重畫，焦點留在剛按的按鈕上
 function exRefocus(sel) { const b = $(sel); if (b) b.focus({ preventScroll: true }); }
@@ -2138,14 +2385,22 @@ function wkOpen(m, no, pi, i) {
 
 const VIEWS = { home: vHome, practice: vPractice, words: vWords, wrong: vWrong, me: vMe, trans: vTrans, cloze: vCloze, read: vRead,
   bank: () => BK.length ? vPick('bank') : vPractice(), struct: () => PS.length ? vPick('struct') : vPractice(), mixed: () => MX.length ? vMixed() : vPractice(),
-  exam: () => EXM.length ? vExam() : vPractice() };
-const SET_VIEWS = ['trans', 'cloze', 'read', 'bank', 'struct', 'mixed', 'exam'];
+  exam: () => EX_SET_BY.exam ? vExam(EX_SET_BY.exam) : vPractice(), exnews: () => EX_SET_BY.exnews ? vExam(EX_SET_BY.exnews) : vPractice(), sprint: () => SP.length ? vSprint() : vPractice(),
+  'sp-c2e': () => SP.length ? vSpSub('c2e') : vPractice(), 'sp-e2c': () => SP.length ? vSpSub('e2c') : vPractice(), 'sp-card': () => SP.length ? vSpSub('card') : vPractice() };
+const PVIEWS = ['practice', 'cloze', 'read', 'bank', 'struct', 'mixed', 'exam', 'exnews'];   // 要等題組資料的頁面
+const SET_VIEWS = ['trans', 'cloze', 'read', 'bank', 'struct', 'mixed', 'exam', 'exnews', 'sprint', 'sp-c2e', 'sp-e2c', 'sp-card'];
 function render() {
   exSweep();
   const el = $('#view');
-  el.innerHTML = view === 'card' ? vCard(cardNo) : VIEWS[view]();
+  el.innerHTML = view === 'card' ? vCard(cardNo) : !PREADY && PVIEWS.includes(view) ? '<div class="boot" role="status"><b>題組載入中</b><span>第一次開啟要等幾秒；一直停在這裡就重新整理一次</span></div>' : VIEWS[view]();
   const tab = view === 'card' ? 'words' : SET_VIEWS.includes(view) ? 'practice' : view;
   $$('.tabs a').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+}
+function pReady() {
+  if (PREADY || !window.DATA2) return;
+  initP(window.DATA2);
+  if (PEND) { const n = normalize(PEND); PEND = null; PKEYS.forEach(k => { S[k] = n[k]; }); }
+  if (!OV) render();
 }
 function route() {
   const h = (location.hash || '').replace(/^#/, '');
@@ -2205,7 +2460,7 @@ let Q = null, OV = null, autoT = 0;
 function openOverlay(kind) { OV = kind; $('#quiz').hidden = false; document.body.style.overflow = 'hidden'; $('#quiz').scrollTop = 0; layerPush(); }
 function closeOverlay() {
   trFlush();
-  OV = null; Q = null; F = null; TRS = null; CZS = null; RDS = null; PKS = null; MXS = null; EXS = null; clearInterval(mockTimer); clearInterval(exTimer); clearTimeout(autoT); TTS.stop();
+  OV = null; Q = null; F = null; TRS = null; CZS = null; RDS = null; PKS = null; MXS = null; EXS = null; SPS = null; clearInterval(mockTimer); clearInterval(exTimer); clearTimeout(autoT); TTS.stop();
   if (M && !M.done) M = null;
   $('#quiz').classList.remove('exam');
   $('#quiz').hidden = true; document.body.style.overflow = ''; render();
@@ -2325,6 +2580,7 @@ function showFb(q, ok, how) {
   }
   h += `<div class="fb-actions">${ok && lvl(w) < 3 ?`<button class="btn" type="button" data-act="easy" data-wi="${w.i}">太簡單，標為精熟</button>` : ''}<button class="btn primary" type="button" data-act="next" id="nextBtn">${Q.i + 1 >= Q.qs.length ? '看結果' : '下一題'}</button></div></div>`;
   $('#fb').innerHTML = h;
+  srSay(ok ? '答對了' : `答錯了，正確答案 ${w.w}，${w.zh}`);
   setTimeout(() => { const f = $('#fb .fb'); if (f) f.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); if (q.opts) { const b = $('#nextBtn'); if (b) b.focus({ preventScroll: true }); } }, 40);
 }
 function nextQ() {
@@ -2483,7 +2739,7 @@ function openWord(wi) {
 }
 
 /* ================= 備份 ================= */
-const backupText = () => JSON.stringify({ app: 'gsat1800', v: 1, at: new Date().toISOString(), data: S });
+const backupText = () => JSON.stringify({ app: 'gsat1800', v: 1, at: new Date().toISOString(), data: fullS() });
 async function importData(text) {
   let o;
   try { o = JSON.parse(String(text || '').trim()); } catch (e) { toast('讀不懂這份備份，請確認內容完整'); return; }
@@ -2499,14 +2755,18 @@ async function importData(text) {
 
 /* ================= 外觀 ================= */
 function applyLook() {
-  if (ENV !== 'artifact') { if (S.set.theme === 'auto') ROOT.removeAttribute('data-theme'); else ROOT.setAttribute('data-theme', S.set.theme); }
+  // 預覽版（artifact）的深淺色由外面的檢視器決定，這裡不動
+  if (ENV !== 'artifact') {
+    if (S.set.theme === 'auto') ROOT.removeAttribute('data-theme'); else ROOT.setAttribute('data-theme', S.set.theme);
+    try { localStorage.setItem(LOOK_KEY, S.set.theme); } catch (e) {}
+  }
   if (S.set.fs === 'm') ROOT.removeAttribute('data-fs'); else ROOT.setAttribute('data-fs', S.set.fs);
 }
 
 /* ================= 動作 ================= */
 const wOf = el => W[+el.dataset.wi];
 const busy = () => (OV === 'quiz' && !!Q && Q.i < Q.qs.length) || (OV === 'mock' && !!M && !M.done) || (OV === 'cards' && !!F && F.i < F.list.length)
-  || (OV === 'exam' && !!EXS && !!S.ex[EXS.no] && !S.ex[EXS.no].t1);
+  || (OV === 'exam' && !!EXS && !!S.ex[EXS.no] && !S.ex[EXS.no].t1) || (OV === 'sprint' && !!SPS && SPS.v === 'quiz');
 const ACT = {
   go: el => go(el.dataset.to),
   goFav: () => { listTab = 'fav'; go('wrong'); },
@@ -2537,6 +2797,17 @@ const ACT = {
   czRedo: () => czRedo(),
   czGo: el => czGo(+el.dataset.d),
   czList: () => { closeOverlay(); go('cloze'); },
+  spNext: () => go('sprint'),
+  spOpen: el => { TTS.stop(); openSprint(el.dataset.t, +el.dataset.no); },
+  spQuiz: () => { const g = SPS && SP_BY.get(SPS.no); if (g && SPS.t !== 'card') spStart(g.w, `第 ${g.no} 組・${SP_SUB[SPS.t].name}`, g.no, SPS.t, true); },
+  spWrong: el => spStart(spWrongWs(), `答錯過的字・${SP_SUB[el.dataset.t].name}`, 0, el.dataset.t, false),
+  spRetry: () => { if (SPS) spStart(SPS.wrong.map(w => SP_W.get(w)), '答錯的字再測', SPS.no, SPS.t, false); },
+  spPick: el => spPick(+el.dataset.j),
+  spNextQ: () => spNextQ(),
+  spGo: el => { if (!SPS) return; const i = SP.findIndex(g => g.no === SPS.no) + +el.dataset.d; if (i < 0 || i >= SP.length) return; TTS.stop(); openSprint(SPS.t, SP[i].no); },
+  spList: () => { const t = SPS && SPS.t; closeOverlay(); go(t ? 'sp-' + t : 'sprint'); },
+  spFlip: () => spFlip(),
+  spCardGo: el => spCardGo(+el.dataset.d),
   rdNext: () => { const [no, pi] = rdNext(); openRead(no, pi); },
   rdOpen: el => openRead(+el.dataset.no, +el.dataset.pi),
   rdPick: el => rdPick(+el.dataset.q, +el.dataset.j),
@@ -2665,6 +2936,8 @@ const ACT = {
       trFlush();
       if (!await ask('先離開模擬考？\n計時不會暫停，時間到會自動交卷。作答都已儲存，可以從模擬考區或首頁回來繼續。', '離開', '繼續作答')) return stay();
       if (OV !== 'exam') return;   // 對話框開著的時候時間到，已經自動交卷
+    } else if (OV === 'sprint' && SPS && SPS.v === 'quiz' && (SPS.i || SPS.a)) {
+      if (!await ask('先離開這次測驗？答過的題目已經算進今天的題數，但這一輪的成績不會留下。', '離開', '繼續作答')) return stay();
     }
     closeOverlay();
   },
@@ -2707,10 +2980,12 @@ const ACT = {
   },
 };
 
+const PACTS = new Set(['czNext', 'rdNext', 'bkNext', 'psNext', 'mxNext']);   // 首頁直接開題組的按鈕
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const fn = ACT[el.dataset.act]; if (!fn) return;
+  if (!PREADY && PACTS.has(el.dataset.act)) { e.preventDefault(); toast('題組還在載入，請稍等一下'); return; }
   if (el.tagName === 'A' && el.dataset.act === 'closeSheet') { closeSheet(); if (OV) e.preventDefault(); return; }   // 練習畫面還開著時只關面板，不在底下偷偷換頁
   e.preventDefault(); fn(el, e);
 });
@@ -2734,8 +3009,8 @@ document.addEventListener('change', e => {
   render();
 });
 document.addEventListener('keydown', e => {
-  if (!$('#dialog').hidden) { if (e.key === 'Escape' && dlgDone) dlgDone(false); return; }
-  if (!$('#sheet').hidden) { if (e.key === 'Escape') closeSheet(); return; }
+  if (!$('#dialog').hidden) { if (e.key === 'Escape' && dlgDone) dlgDone(false); else if (e.key === 'Tab') trapTab(e, $('.dialog')); return; }
+  if (!$('#sheet').hidden) { if (e.key === 'Escape') closeSheet(); else if (e.key === 'Tab') trapTab(e, $('.sheet')); return; }
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('span[role="button"][data-act]')) { e.preventDefault(); e.target.click(); return; }
   if (OV === 'mixed' && e.key === 'Enter' && e.target.dataset && e.target.dataset.mx) { e.preventDefault(); const nx = e.target.dataset.mx === 'f0' ? $('#mxf1') : null; if (nx) nx.focus(); else e.target.blur(); return; }
   if (OV === 'exam' && e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.dataset && e.target.dataset.ex) { e.preventDefault(); const nx = e.target.dataset.ex === 'f0' ? $('#exf1') : null; if (nx) nx.focus(); else e.target.blur(); return; }
@@ -2760,6 +3035,15 @@ document.addEventListener('keydown', e => {
   } else if (OV === 'mock' && M && !M.done) {
     if (k4 >= 0 && e.key.length === 1 && !e.metaKey && !e.ctrlKey) { M.pick[M.i] = k4; renderM(); }
     else if (e.key === 'ArrowRight') ACT.mnext(); else if (e.key === 'ArrowLeft') ACT.mprev();
+  } else if (OV === 'sprint' && SPS && SPS.v === 'card') {
+    if (e.target.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); spFlip(); }
+    else if (e.key === 'ArrowRight') spCardGo(1); else if (e.key === 'ArrowLeft') spCardGo(-1);
+  } else if (OV === 'sprint' && SPS && SPS.v === 'quiz') {
+    if (SPS.a) {
+      if (onBtn && (e.key === 'Enter' || e.key === ' ')) return;
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); spNextQ(); }
+    } else if (k4 >= 0 && e.key.length === 1 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); spPick(k4); }
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') trFlush(); else if (!OV) render(); else if (OV === 'exam') exTick(); });
@@ -2768,13 +3052,15 @@ window.addEventListener('hashchange', () => { navStamp(); route(); });
 applyLook();
 route();
 navStamp();
+window.__data2 = pReady;   // data2.js 比 app.js 晚到時，由它呼叫
 if (ENV !== 'artifact' && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
 }
 // 給自動測試用
-window.__app = { get S() { return S; }, normalize, render, go, openWord, W, ORIG, PAST, PAST_BY, CARDS, ACT, makeQ, pickDistractors, record, rangeWords, startQuiz, startMock, pick, submitTyping, nextQ, rate, get Q() { return Q; }, get M() { return M; }, get F() { return F; }, lvl, levelCounts, searchWords, mixType, clash, TR, openTrans, get TRS() { return TRS; }, CZ, RD, BK, PS, MX, SETS, MODE_NO, openPick, openMixed, mxGrade, mxNorm, pkSents, get PKS() { return PKS; }, get MXS() { return MXS; }, get OV() { return OV; },
+window.__app = { get S() { return S; }, normalize, render, go, openWord, W, ORIG, PAST, PAST_BY, CARDS, ACT, makeQ, pickDistractors, record, rangeWords, startQuiz, startCards, startMock, pick, submitTyping, nextQ, rate, get Q() { return Q; }, get M() { return M; }, get F() { return F; }, lvl, levelCounts, searchWords, mixType, clash, TR, openTrans, get TRS() { return TRS; }, get CZ() { return CZ; }, get RD() { return RD; }, get BK() { return BK; }, get PS() { return PS; }, get MX() { return MX; }, get PREADY() { return PREADY; }, SETS, MODE_NO, openPick, openMixed, mxGrade, mxNorm, pkSents, get PKS() { return PKS; }, get MXS() { return MXS; }, get OV() { return OV; },
   bakDue, BAK_DAYS, BAK_GAP,
   ai: { AI, prompt: aiPrompt, copy: aiCopy },
-  ex: { EXM, EX_LIMIT, grade: exGrade, auto: exWordAuto, ex49, open: openExam, finish: exFinish, sweep: exSweep, get EXS() { return EXS; } },
-  wk: { WEAK, WEAK_MIN, items: wkItems, stats: wkStats, rec: wkRec, wrong: wkWrong, open: wkOpen, get m() { return wkM; }, get g() { return wkG; } } };
+  ex: { get EXM() { return EXM; }, get EX_SETS() { return EX_SETS; }, EX_LIMIT, grade: exGrade, auto: exWordAuto, ex49, open: openExam, finish: exFinish, sweep: exSweep, get EXS() { return EXS; } },
+  wk: { WEAK, WEAK_MIN, items: wkItems, stats: wkStats, rec: wkRec, wrong: wkWrong, open: wkOpen, get m() { return wkM; }, get g() { return wkG; } },
+  sp: { SP, SP_W, SP_N, SP_SUB, open: openSprint, start: spStart, makeQ: spMakeQ, pick: spPick, next: spNextQ, plain: spPlain, row: spRow, clash: spClash, flip: spFlip, cardGo: spCardGo, bi: zhBigrams, get SPS() { return SPS; } } };
 })();
