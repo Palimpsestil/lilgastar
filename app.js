@@ -1502,10 +1502,10 @@ const spWrongWs = () => Object.keys(S.sp.x).map(w => SP_W.get(w)).filter(Boolean
 function spNext(t) { const d = S.sp[SP_SUB[t].k]; return (SP.find(g => !d[g.no]) || SP[0]).no; }
 const spMark = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 function vSprint() {
-  const wr = spWrongWs(), old = SP.reduce((n, g) => n + g.w.filter(x => x.tag).length, 0);
+  const wr = spWrongWs();
   return `<div><a class="back" href="#practice">${ICON.left}練習</a>
   <header class="top"><div><p class="eyebrow">第 ${MODE_NO.sprint} 種模式・${SP.length} 組 ${SP_N} 字</p><h1>${SP_MODE.name}</h1></div></header></div>
-  <section class="card tr-intro"><p>考前最後衝刺的 ${SP_N} 個字：照明年會不會進學測詞彙題選項（答案或誘答）的機率挑，以沒出過題的字為主${old ? `，出過題的只收最有可能再出的 ${old} 個` : ''}；近 7 年學測、指考考過的字不收。打亂分成 ${SP.length} 組，每組 ${SP[0].w.length} 字。</p></section>
+  <section class="card tr-intro"><p>考前最後衝刺的 ${SP_N} 個字，打亂分成 ${SP.length} 組，每組 ${SP[0].w.length} 字。</p></section>
   <div class="modes3">${SP_SUBS.map(t => `<button class="mode" type="button" data-act="go" data-to="sp-${t}"><b>${SP_SUB[t].name}</b><span>${SP_SUB[t].desc}</span><em>${t === 'card' ? '看完' : '已測'} ${spDoneN(t)} / ${SP.length} 組</em></button>`).join('')}</div>
   ${wr.length ? `<section class="card tr-intro"><p>答錯、還沒再答對的字有 <b class="num">${wr.length}</b> 個，可以到中選英或英選中再測。</p></section>` : ''}`;
 }
