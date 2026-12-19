@@ -1,6 +1,6 @@
 // 離線快取：第一次打開後，沒有網路也能練習。版本號由 build.py 填入，網站更新時自動換新快取。
-const CACHE = 'gsat1800-e540bb95';
-const CORE = ['./', './index.html', './app.css?v=e540bb95', './app.js?v=e540bb95', './data.js?v=61615a21', './data2.js?v=c741707c', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+const CACHE = 'gsat1800-1c2fb75c';
+const CORE = ['./', './index.html', './app.css?v=1c2fb75c', './app.js?v=1c2fb75c', './data.js?v=e62dc979', './data2.js?v=a9c0211e', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));
